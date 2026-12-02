@@ -94,6 +94,17 @@ clarity/
 - Use `QSharedPointer` or `std::unique_ptr` for non-QObject heap allocations
 - Always check return values on file and network operations
 
+### Versioning
+- The version lives in the `VERSION` file at the repository root. That is the
+  only place it is authored.
+- Never write a literal version number into `CMakeLists.txt`,
+  `installer/clarity.iss`, `installer/package.bat`, `site/*.html`, or anywhere
+  else. Read it from `VERSION` instead.
+- In C++, use the `CLARITY_VERSION` macro from the generated `Core/Version.h`.
+- After changing `VERSION`, run `pwsh tools/sync_version.ps1` to stamp the
+  website, and `-Check` to verify. CI runs the `-Check`.
+- See "Releasing" in README.md for the full procedure.
+
 ### Error Handling
 - Never silently fail; log errors with `qWarning()` or `qCritical()`
 - IPC disconnection: output keeps displaying current slide, control shows status

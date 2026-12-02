@@ -33,6 +33,23 @@ if "%BUILD_DIR%"=="" set "BUILD_DIR=..\build"
 set "SCRIPT_DIR=%~dp0"
 set "PROJECT_DIR=%SCRIPT_DIR%.."
 set "STAGING_DIR=%SCRIPT_DIR%staging"
+
+:: --- Read the version from the single source of truth ---
+:: The VERSION file at the repo root is the only place the version is authored.
+set "VERSION_FILE=%PROJECT_DIR%\VERSION"
+if not exist "%VERSION_FILE%" (
+    echo ERROR: Version file not found at %VERSION_FILE%
+    exit /b 1
+)
+set "APP_VERSION="
+for /f "usebackq delims=" %%v in ("%VERSION_FILE%") do (
+    if not defined APP_VERSION set "APP_VERSION=%%v"
+)
+if not defined APP_VERSION (
+    echo ERROR: %VERSION_FILE% is empty.
+    exit /b 1
+)
+echo Packaging Clarity %APP_VERSION%
 :: Ninja/MinGW puts the exe directly in the build dir; MSVC uses a Release\ subfolder.
 set "EXE_PATH=%BUILD_DIR%\Clarity.exe"
 if exist "%BUILD_DIR%\Release\Clarity.exe" set "EXE_PATH=%BUILD_DIR%\Release\Clarity.exe"
@@ -122,7 +139,7 @@ if errorlevel 1 (
 )
 
 echo Building installer...
-iscc "%SCRIPT_DIR%clarity.iss"
+iscc "/DMyAppVersion=%APP_VERSION%" "%SCRIPT_DIR%clarity.iss"
 
 if errorlevel 1 (
     echo ERROR: Inno Setup compilation failed.
@@ -130,4 +147,4 @@ if errorlevel 1 (
 )
 
 echo.
-echo Done! Installer written to: installer\output\ClaritySetup-0.1.0-beta.1.exe
+echo Done! Installer written to: installer\output\ClaritySetup-%APP_VERSION%.exe

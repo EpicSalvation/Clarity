@@ -4,9 +4,21 @@
 ;   2. Run package.bat to stage files into installer\staging\
 ;   3. Run this script with Inno Setup
 
-; ---- Configuration (update these for new releases) ----
+; ---- Configuration ----
+; The version is NOT authored here. It comes from the VERSION file at the
+; repository root, which is the single source of truth shared with
+; CMakeLists.txt and the website. package.bat passes it in with
+; /DMyAppVersion=...; compiling this script directly reads the file instead.
 #define MyAppName "Clarity"
-#define MyAppVersion "0.1.0-beta.1"
+#ifndef MyAppVersion
+  #define VersionFile AddBackslash(SourcePath) + "..\VERSION"
+  #define VersionHandle FileOpen(VersionFile)
+  #define MyAppVersion Trim(FileRead(VersionHandle))
+  #expr FileClose(VersionHandle)
+#endif
+#if MyAppVersion == ""
+  #error "Version is empty. Expected to read it from the VERSION file at the repo root, or to be given /DMyAppVersion=x.y.z (package.bat does this)."
+#endif
 #define MyAppPublisher "Clarity"
 #define MyAppExeName "Clarity.exe"
 #define MyAppAssocName "Clarity Presentation"

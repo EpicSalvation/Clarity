@@ -1,7 +1,29 @@
 cmake_minimum_required(VERSION 3.16)
-project(Clarity VERSION 0.1.0 LANGUAGES CXX)
-set(CLARITY_VERSION_SUFFIX "-beta.1")
-set(CLARITY_VERSION_FULL "${PROJECT_VERSION}${CLARITY_VERSION_SUFFIX}")
+
+# ---- Version: single source of truth ----
+# The full version string is authored in exactly one place: the VERSION file at
+# the repository root. The app binary (via Version.h.in), the installer (via
+# installer/clarity.iss) and the website (via tools/sync_version.ps1) all derive
+# from it. Never hardcode a version anywhere else — see "Releasing" in README.md.
+set(CLARITY_VERSION_FILE "${CMAKE_CURRENT_LIST_DIR}/VERSION")
+if(NOT EXISTS "${CLARITY_VERSION_FILE}")
+    message(FATAL_ERROR "Missing version file: ${CLARITY_VERSION_FILE}")
+endif()
+file(READ "${CLARITY_VERSION_FILE}" CLARITY_VERSION_FULL)
+string(STRIP "${CLARITY_VERSION_FULL}" CLARITY_VERSION_FULL)
+if(NOT CLARITY_VERSION_FULL MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(.*)$")
+    message(FATAL_ERROR
+        "VERSION must start with MAJOR.MINOR.PATCH, got '${CLARITY_VERSION_FULL}'")
+endif()
+# Capture the match groups before project() runs — it clobbers CMAKE_MATCH_*.
+set(CLARITY_VERSION_BASE "${CMAKE_MATCH_1}")
+set(CLARITY_VERSION_SUFFIX "${CMAKE_MATCH_2}")
+
+project(Clarity VERSION ${CLARITY_VERSION_BASE} LANGUAGES CXX)
+message(STATUS "Clarity version: ${CLARITY_VERSION_FULL}")
+
+# Re-run CMake (and so regenerate Version.h) when the version changes.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CLARITY_VERSION_FILE}")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
