@@ -256,6 +256,49 @@ See [CLAUDE.md](CLAUDE.md) for detailed development guidelines, coding conventio
 
 See [DEVLOG.md](DEVLOG.md) for development history and technical decisions.
 
+## Releasing
+
+The version is authored in **exactly one place**: the [`VERSION`](VERSION) file at the
+repository root. Everything else derives from it, so there is no second copy to
+forget:
+
+| Consumer | How it gets the version |
+| --- | --- |
+| App binary (About dialog, update checker) | `CMakeLists.txt` reads `VERSION`, generates `Version.h` from `src/Core/Version.h.in` |
+| Installer filename and metadata | `installer/package.bat` reads `VERSION` and passes `/DMyAppVersion` to Inno Setup |
+| Website download links and version labels | `tools/sync_version.ps1` stamps `site/*.html` |
+
+To cut a release:
+
+```powershell
+# 1. Bump the one file (no leading "v")
+#    e.g. 0.1.3-beta.1.3
+notepad VERSION
+
+# 2. Stamp the website from it
+pwsh tools/sync_version.ps1
+
+# 3. Confirm nothing is left stale (this is also enforced in CI)
+pwsh tools/sync_version.ps1 -Check
+
+# 4. Rebuild, then package. The installer filename follows VERSION.
+cmake --build build --config Release
+cd installer && package.bat ..\build
+
+# 5. Commit, tag as v<VERSION>, and attach
+#    installer\output\ClaritySetup-<VERSION>.exe to the GitHub release.
+```
+
+The git tag must be `v` + the contents of `VERSION`, and the release asset must
+be named `ClaritySetup-<VERSION>.exe`, because that is the URL the website
+links to. The `Version sync` workflow fails the build if a version string
+anywhere has drifted.
+
+> The copy of the site served at <https://thestarvingmartian.com/Clarity/> is
+> uploaded by hand and is **not** deployed from this repository. After changing
+> anything under `site/`, upload the changed files to the host or the live page
+> will keep serving the old version.
+
 ## Roadmap
 
 ### Phase 4 (In Progress)

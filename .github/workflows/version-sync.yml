@@ -1,0 +1,27 @@
+name: Version sync
+
+# Fails if any version string in the repo has drifted from the VERSION file at
+# the root. VERSION is the single source of truth; the installer and the app
+# binary read it at build time, and the static website is stamped from it by
+# tools/sync_version.ps1. Without this check, a version bump that forgets the
+# website ships a 404 download link (see PR #35).
+#
+# Runs on Linux because it only reads and compares text files.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version strings match VERSION
+        shell: pwsh
+        run: ./tools/sync_version.ps1 -Check
