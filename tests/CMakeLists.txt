@@ -24,6 +24,14 @@ add_executable(DisplayFailureTest DisplayFailureTest.cpp TestSupport.h)
 target_link_libraries(DisplayFailureTest PRIVATE ClarityControlForTests)
 add_test(NAME DisplayFailure COMMAND DisplayFailureTest)
 
+# Blackout, whiteout, clear text and clear background, down to the pixels.
+add_executable(ScreenOverrideTest ScreenOverrideTest.cpp TestSupport.h
+    ${CMAKE_SOURCE_DIR}/src/Output/OutputDisplay.h
+    ${CMAKE_SOURCE_DIR}/src/Output/OutputDisplay.cpp
+    ${CMAKE_SOURCE_DIR}/resources/Resources.qrc)
+target_link_libraries(ScreenOverrideTest PRIVATE ClarityControlForTests Qt6::Quick)
+add_test(NAME ScreenOverride COMMAND ScreenOverrideTest)
+
 # Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers
 # to simulate that; since Qt 6.9 they have a CMake package of their own.
 find_package(Qt6 QUIET OPTIONAL_COMPONENTS GuiPrivate)
@@ -36,7 +44,8 @@ else()
 endif()
 
 # These share the same redirected storage folders, so they must not overlap.
-set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure PROPERTIES
+set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
+    ScreenOverride PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

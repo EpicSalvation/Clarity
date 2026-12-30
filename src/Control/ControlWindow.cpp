@@ -960,23 +960,12 @@ void ControlWindow::broadcastCurrentSlide()
         return;
     }
 
-    int currentIndex = presentation->currentSlideIndex();
-    int totalSlides = presentation->slideCount();
-    Slide currentSlide = presentation->resolvedSlideAt(currentIndex);
-
-    // Get next slide if available
-    Slide nextSlide;
-    if (currentIndex < totalSlides - 1) {
-        nextSlide = presentation->resolvedSlideAt(currentIndex + 1);
-    }
-
-    // Update live preview panel with current and next slides
-    m_livePreviewPanel->setSlides(currentSlide, nextSlide, currentIndex, totalSlides);
+    updateLivePreview();
 
     // Send the slide to the output displays
-    const QJsonObject outputMessage = outputMessageForCurrentSlide();
-    m_ipcServer->sendToClientType("output", outputMessage);
-    m_ipcServer->sendToClientType("ndi", outputMessage);
+    const QJsonObject message = outputMessage(liveSlide());
+    m_ipcServer->sendToClientType("output", message);
+    m_ipcServer->sendToClientType("ndi", message);
 
     PresentationItem* currentItem = presentation->currentItem();
     if (currentItem) {
@@ -1012,11 +1001,32 @@ void ControlWindow::broadcastCurrentSlide()
     startAutoAdvanceForCurrentSlide();
 }
 
-QJsonObject ControlWindow::outputMessageForCurrentSlide() const
+void ControlWindow::updateLivePreview()
 {
     Presentation* presentation = m_presentationModel->presentation();
     const int currentIndex = presentation->currentSlideIndex();
-    const Slide currentSlide = presentation->resolvedSlideAt(currentIndex);
+    const int totalSlides = presentation->slideCount();
+
+    Slide nextSlide;
+    if (currentIndex < totalSlides - 1) {
+        nextSlide = presentation->resolvedSlideAt(currentIndex + 1);
+    }
+    m_livePreviewPanel->setSlides(presentation->resolvedSlideAt(currentIndex), nextSlide,
+                                  currentIndex, totalSlides);
+}
+
+QJsonObject ControlWindow::liveOutputMessage() const
+{
+    // Not a transition to a new slide, but a change to what is already up (or,
+    // for a restarted display, what the audience has already seen): no fade
+    QJsonObject message = outputMessage(liveSlide());
+    message["transitionType"] = "cut";
+    return message;
+}
+
+QJsonObject ControlWindow::outputMessage(const Slide& currentSlide) const
+{
+    const int currentIndex = m_presentationModel->presentation()->currentSlideIndex();
 
     QJsonObject outputMessage;
     outputMessage["type"] = "slideData";
@@ -1091,21 +1101,7 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
         m_ipcServer->sendToClientType(clientType, confidenceMessageForCurrentSlide());
         return;
     }
-    if (m_isWhiteout) {
-        m_ipcServer->sendToClientType(clientType, whiteScreenMessage());
-        return;
-    }
-
-    // Show it at once: the audience has already seen this slide fade in
-    QJsonObject slideMessage = outputMessageForCurrentSlide();
-    slideMessage["transitionType"] = "cut";
-    m_ipcServer->sendToClientType(clientType, slideMessage);
-    if (m_isTextCleared) {
-        m_ipcServer->sendToClientType(clientType, {{"type", "clearText"}});
-    } else if (m_isBackgroundCleared) {
-        m_ipcServer->sendToClientType(clientType,
-            {{"type", "clearBackground"}, {"backgroundColor", clearedBackgroundColor().name()}});
-    }
+    m_ipcServer->sendToClientType(clientType, liveOutputMessage());
 
     // The countdown stopped if the output went away
     if (clientType == "output")
@@ -3655,194 +3651,113 @@ void ControlWindow::promptGotoSlide()
     }
 }
 
-void ControlWindow::blackScreen()
+Slide ControlWindow::liveSlide() const
+{
+    if (m_isWhiteout) {
+        return Slide(QString(), QColor("#ffffff"), QColor("#000000"));
+    }
+
+    Presentation* presentation = m_presentationModel->presentation();
+    Slide slide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
+
+    if (m_isTextCleared) {
+        // Text can be in any of three places: plain, rich (red-letter
+        // scripture) and zones (template slides)
+        slide.setText(QString());
+        slide.setRichText(QString());
+        slide.setTextZones({});
+        // The box and band only exist to make the text readable
+        slide.setTextContainerEnabled(false);
+        slide.setTextBandEnabled(false);
+    } else if (m_isBackgroundCleared) {
+        // Pick the background that keeps the text readable:
+        // light text → black, dark text → white.
+        // Relative luminance formula (ITU-R BT.709)
+        const QColor textColor = slide.textColor();
+        const double luminance = 0.2126 * textColor.redF()
+                               + 0.7152 * textColor.greenF()
+                               + 0.0722 * textColor.blueF();
+        slide.setBackgroundType(Slide::SolidColor);
+        slide.setBackgroundColor(luminance > 0.5 ? QColor("#000000") : QColor("#ffffff"));
+        // Legibility effects that depend on the original background
+        slide.setOverlayEnabled(false);
+        slide.setOverlayBlur(0);
+        slide.setTextContainerEnabled(false);
+        slide.setTextBandEnabled(false);
+    }
+    return slide;
+}
+
+void ControlWindow::toggleScreenOverride(bool& override)
 {
     if (!m_hasPresentation) return;
-    // Toggle blackout - if already black, restore slide
-    if (m_isBlackout) {
-        // Restore the current slide (broadcastCurrentSlide clears both states + buttons)
-        m_isBlackout = false;
+
+    // Pressed again: restore the slide (this also resets the flags and buttons)
+    if (override) {
         broadcastCurrentSlide();
         return;
     }
 
-    // Clear any other screen states
+    // Clearing the text or background of nothing would show nothing
+    const bool hasSlides = m_presentationModel->presentation()->slideCount() > 0;
+    if (!hasSlides && (&override == &m_isTextCleared || &override == &m_isBackgroundCleared)) {
+        m_livePreviewPanel->setClearTextActive(false);
+        m_livePreviewPanel->setClearBgActive(false);
+        return;
+    }
+
+    // Only one can be active at a time
+    const bool wasBlackout = m_isBlackout;
+    m_isBlackout = false;
     m_isWhiteout = false;
     m_isTextCleared = false;
     m_isBackgroundCleared = false;
-    m_isBlackout = true;
+    override = true;
 
-    // Update button states
-    m_livePreviewPanel->setBlackoutActive(true);
-    m_livePreviewPanel->setWhiteoutActive(false);
-    m_livePreviewPanel->setClearTextActive(false);
-    m_livePreviewPanel->setClearBgActive(false);
+    m_livePreviewPanel->setBlackoutActive(m_isBlackout);
+    m_livePreviewPanel->setWhiteoutActive(m_isWhiteout);
+    m_livePreviewPanel->setClearTextActive(m_isTextCleared);
+    m_livePreviewPanel->setClearBgActive(m_isBackgroundCleared);
 
-    // Clear output - shows black screen
-    onClearOutput();
-}
-
-QJsonObject ControlWindow::whiteScreenMessage() const
-{
-    // We'll create a temporary white slide to display
-    QJsonObject message;
-    message["type"] = "slideData";
-    message["index"] = -1;  // Special index indicating temporary slide
-
-    QJsonObject slideJson;
-    slideJson["text"] = "";
-    slideJson["backgroundColor"] = "#ffffff";
-    slideJson["textColor"] = "#000000";
-    slideJson["fontFamily"] = "Arial";
-    slideJson["fontSize"] = 48;
-
-    message["slide"] = slideJson;
-    message["transitionType"] = "cut";  // Instant switch to white
-    message["transitionDuration"] = 0;
-    return message;
-}
-
-QColor ControlWindow::clearedBackgroundColor() const
-{
-    // Determine background color based on text luminance:
-    // Light text → black background, dark text → white background
-    Presentation* presentation = m_presentationModel->presentation();
-    QColor bgColor("#000000");
-    if (presentation && presentation->slideCount() > 0) {
-        Slide currentSlide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
-        QColor textColor = currentSlide.textColor();
-        // Relative luminance formula (ITU-R BT.709)
-        double luminance = 0.2126 * textColor.redF()
-                         + 0.7152 * textColor.greenF()
-                         + 0.0722 * textColor.blueF();
-        bgColor = (luminance > 0.5) ? QColor("#000000") : QColor("#ffffff");
+    if (m_isBlackout) {
+        onClearOutput();
+        return;
     }
-    return bgColor;
+
+    // Auto-advance would bring the slide back by itself
+    m_autoAdvanceTimer->stop();
+
+    const QJsonObject message = liveOutputMessage();
+    m_ipcServer->sendToClientType("output", message);
+    m_ipcServer->sendToClientType("ndi", message);
+
+    // A blackout also blanks the confidence monitor; the others don't
+    if (wasBlackout && hasSlides) {
+        updateLivePreview();
+        m_ipcServer->sendToClientType("confidence", confidenceMessageForCurrentSlide());
+    }
+
+    m_livePreviewPanel->setOutputSlide(liveSlide());
+}
+
+void ControlWindow::blackScreen()
+{
+    toggleScreenOverride(m_isBlackout);
 }
 
 void ControlWindow::whiteScreen()
 {
-    if (!m_hasPresentation) return;
-    // Toggle whiteout - if already white, restore slide
-    if (m_isWhiteout) {
-        // Restore the current slide (broadcastCurrentSlide clears both states + buttons)
-        m_isWhiteout = false;
-        broadcastCurrentSlide();
-        return;
-    }
-
-    // Clear any other screen states
-    m_isBlackout = false;
-    m_isTextCleared = false;
-    m_isBackgroundCleared = false;
-    m_isWhiteout = true;
-
-    // Update button states
-    m_livePreviewPanel->setBlackoutActive(false);
-    m_livePreviewPanel->setWhiteoutActive(true);
-    m_livePreviewPanel->setClearTextActive(false);
-    m_livePreviewPanel->setClearBgActive(false);
-
-    // Stop auto-advance timer when output is blanked (matches blackout behavior)
-    m_autoAdvanceTimer->stop();
-
-    // Send a white screen command to displays
-    const QJsonObject message = whiteScreenMessage();
-    m_ipcServer->sendToClientType("output", message);
-    m_ipcServer->sendToClientType("ndi", message);
-
-    // Update live preview to show white screen
-    Slide whiteSlide;
-    whiteSlide.setText("");
-    whiteSlide.setBackgroundColor(QColor("#ffffff"));
-    whiteSlide.setTextColor(QColor("#000000"));
-    m_livePreviewPanel->setOutputSlide(whiteSlide);
+    toggleScreenOverride(m_isWhiteout);
 }
 
 void ControlWindow::clearText()
 {
-    if (!m_hasPresentation) return;
-
-    // Toggle clear text - if already cleared, restore slide
-    if (m_isTextCleared) {
-        m_isTextCleared = false;
-        broadcastCurrentSlide();
-        return;
-    }
-
-    // Clear any other screen states
-    m_isBlackout = false;
-    m_isWhiteout = false;
-    m_isBackgroundCleared = false;
-    m_isTextCleared = true;
-
-    // Update button states
-    m_livePreviewPanel->setBlackoutActive(false);
-    m_livePreviewPanel->setWhiteoutActive(false);
-    m_livePreviewPanel->setClearTextActive(true);
-    m_livePreviewPanel->setClearBgActive(false);
-
-    // Stop auto-advance timer
-    m_autoAdvanceTimer->stop();
-
-    // Send clear text command to displays
-    QJsonObject message;
-    message["type"] = "clearText";
-    m_ipcServer->sendToClientType("output", message);
-    m_ipcServer->sendToClientType("ndi", message);
-
-    // Update live preview to show slide without text
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->slideCount() > 0) {
-        Slide currentSlide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
-        currentSlide.setText("");
-        m_livePreviewPanel->setOutputSlide(currentSlide);
-    }
+    toggleScreenOverride(m_isTextCleared);
 }
 
 void ControlWindow::clearBackground()
 {
-    if (!m_hasPresentation) return;
-
-    // Toggle clear background - if already cleared, restore slide
-    if (m_isBackgroundCleared) {
-        m_isBackgroundCleared = false;
-        broadcastCurrentSlide();
-        return;
-    }
-
-    // Clear any other screen states
-    m_isBlackout = false;
-    m_isWhiteout = false;
-    m_isTextCleared = false;
-    m_isBackgroundCleared = true;
-
-    // Update button states
-    m_livePreviewPanel->setBlackoutActive(false);
-    m_livePreviewPanel->setWhiteoutActive(false);
-    m_livePreviewPanel->setClearTextActive(false);
-    m_livePreviewPanel->setClearBgActive(true);
-
-    // Stop auto-advance timer
-    m_autoAdvanceTimer->stop();
-
-    Presentation* presentation = m_presentationModel->presentation();
-    const QColor bgColor = clearedBackgroundColor();
-
-    // Send clear background command with computed color
-    QJsonObject message;
-    message["type"] = "clearBackground";
-    message["backgroundColor"] = bgColor.name();
-    m_ipcServer->sendToClientType("output", message);
-    m_ipcServer->sendToClientType("ndi", message);
-
-    // Update live preview
-    if (presentation && presentation->slideCount() > 0) {
-        Slide currentSlide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
-        currentSlide.setBackgroundColor(bgColor);
-        currentSlide.setBackgroundType(Slide::SolidColor);
-        m_livePreviewPanel->setOutputSlide(currentSlide);
-    }
+    toggleScreenOverride(m_isBackgroundCleared);
 }
 
 void ControlWindow::toggleOutputDisplay()

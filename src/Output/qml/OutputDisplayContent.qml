@@ -278,6 +278,12 @@ Item {
 
         // Handle cut transitions - immediate update without animation
         function onCutTransition() {
+            // During a fade, the current container is the OUTGOING one, about
+            // to be hidden. Finish the fade first, or the update is lost: the
+            // slide used to stay up after the operator had cleared it.
+            if (root.transitioning) {
+                root.interruptTransition()
+            }
             if (root.showingA) {
                 root.copyToContainerA()
             } else {

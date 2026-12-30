@@ -190,10 +190,13 @@ private:
     void updateUI();
     void broadcastCurrentSlide();
     void sendCurrentStateTo(const QString& clientType);
-    QJsonObject outputMessageForCurrentSlide() const;
+    void updateLivePreview();
+    Slide liveSlide() const;               ///< What the audience should see now, unless blacked out
+    QJsonObject liveOutputMessage() const; ///< liveSlide(), to be shown without a transition
+    QJsonObject outputMessage(const Slide& currentSlide) const;
     QJsonObject confidenceMessageForCurrentSlide() const;
-    QJsonObject whiteScreenMessage() const;
-    QColor clearedBackgroundColor() const;
+    /// Turn a screen override on or off; @p override is its m_is... flag below
+    void toggleScreenOverride(bool& override);
     void onScreenStatus(const QJsonObject& status);
     void showDisplayAlert(const QString& clientType, const QString& text, int hideAfterMs = 0);
     void clearDisplayAlert(const QString& clientType);

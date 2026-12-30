@@ -4,6 +4,37 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Clearing the Screen Works Every Time
+
+### Summary
+White screen, clear text and clear background were lost when pressed during a fade, and the screen could differ from the preview when switching between them. The screen now always matches what the control window shows.
+
+### Work Completed
+- **During a fade**: an instant change was applied to the outgoing slide, which was then hidden, so the old content stayed up. The fade is now finished first (`OutputDisplayContent.qml`). The same bug swallowed slides set to "cut". Pressing White Screen during a fade could also leave the output stuck between two slides.
+- **Switching directly between them**: clear text followed by clear background left both cleared on screen, while the preview showed the text. Leaving a blackout this way kept the screen black and the confidence monitor blank.
+- **Preview**: clear text still showed red-letter scripture and template text.
+- Clear text now also hides the box and band behind the text.
+- **Mac build (`mac-build.yml`, new)**: builds and tests on a Mac on every push. Its results have not been reviewed yet.
+
+### Technical Decisions
+- **`liveSlide()` decides what is on screen**, for the output, NDI, preview and restarted displays. Before, the output and the preview each had their own idea of "cleared". The `clearText` and `clearBackground` messages are gone.
+- The cost is that a slide with a background image is sent again when its text is cleared, the same as when navigating to it.
+
+### Testing
+- New `ScreenOverrideTest` runs the real control window with the real output rendering and compares the drawn pixels, for each action during a fade and every switch between two of them. It failed before the fix. It uses software rendering, so blur and soft shadows are not covered.
+
+### Issues/Blockers
+- Not tested on Windows.
+- Inserting an item still cancels a blackout; that belongs to the prepare/live split.
+
+### Next Steps
+- Song edits that are silently discarded.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Sleep Prevention
 
 ### Summary

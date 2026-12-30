@@ -216,36 +216,14 @@ Clears the output display (black screen).
 
 ---
 
-#### 5. Clear Text (Server → Client)
-Clears text from the output display while preserving the current background.
+#### 5. White screen, clear text, clear background
+These have no messages of their own. The control app works out the resulting slide in `ControlWindow::liveSlide()` and sends it as `slideData` with `"transitionType": "cut"`. The preview shows that same slide, so the screen can't differ from what the operator sees.
 
-```json
-{ "type": "clearText" }
-```
-
-**Fields**:
-- `type` (string, required): Always `"clearText"`
-
-**Usage**: Sent from ControlWindow via `T` key or Clear Text button. Toggle behavior — pressing again restores the slide.
+**Usage**: `W`, `T` and `R` keys or the buttons under the output preview. Pressing again restores the slide.
 
 ---
 
-#### 6. Clear Background (Server → Client)
-Replaces the background with a contrasting solid color while preserving the text. The background color is chosen based on text luminance (light text → black, dark text → white).
-
-```json
-{ "type": "clearBackground", "backgroundColor": "#000000" }
-```
-
-**Fields**:
-- `type` (string, required): Always `"clearBackground"`
-- `backgroundColor` (string, required): Hex color for the replacement background
-
-**Usage**: Sent from ControlWindow via `R` key or Clear BG button. Toggle behavior — pressing again restores the slide.
-
----
-
-#### 7. Set Screen (Server → Client)
+#### 6. Set Screen (Server → Client)
 Moves a running display when the screen setting changes. Handled by `DisplayWindow`.
 
 ```json
@@ -258,7 +236,7 @@ Moves a running display when the screen setting changes. Handled by `DisplayWind
 
 ---
 
-#### 8. Screen Status (Client → Server)
+#### 7. Screen Status (Client → Server)
 Sent by the output and confidence displays on connection and whenever their window is shown, hidden or loses its screen.
 
 ```json
@@ -272,7 +250,7 @@ Sent by the output and confidence displays on connection and whenever their wind
 
 ---
 
-#### 9. Closing (Client → Server)
+#### 8. Closing (Client → Server)
 Sent by every client on a normal exit. A client that disconnects **without** it has crashed, and the control app restarts it if it was showing.
 
 ```json
