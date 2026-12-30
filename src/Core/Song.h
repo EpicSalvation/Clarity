@@ -158,6 +158,31 @@ struct SlideStyle {
         slide.setTextBandBlur(textBandBlur);
     }
 
+    bool operator==(const SlideStyle& o) const {
+        return backgroundColor == o.backgroundColor && textColor == o.textColor
+            && fontFamily == o.fontFamily && fontSize == o.fontSize
+            && backgroundType == o.backgroundType
+            && gradientStops == o.gradientStops && gradientType == o.gradientType
+            && gradientAngle == o.gradientAngle
+            && radialCenterX == o.radialCenterX && radialCenterY == o.radialCenterY
+            && radialRadius == o.radialRadius
+            && backgroundImagePath == o.backgroundImagePath
+            && backgroundImageData == o.backgroundImageData
+            && backgroundVideoPath == o.backgroundVideoPath && videoLoop == o.videoLoop
+            && dropShadowEnabled == o.dropShadowEnabled && dropShadowColor == o.dropShadowColor
+            && dropShadowOffsetX == o.dropShadowOffsetX && dropShadowOffsetY == o.dropShadowOffsetY
+            && dropShadowBlur == o.dropShadowBlur
+            && overlayEnabled == o.overlayEnabled && overlayColor == o.overlayColor
+            && overlayBlur == o.overlayBlur
+            && textContainerEnabled == o.textContainerEnabled
+            && textContainerColor == o.textContainerColor
+            && textContainerPadding == o.textContainerPadding
+            && textContainerRadius == o.textContainerRadius
+            && textContainerBlur == o.textContainerBlur
+            && textBandEnabled == o.textBandEnabled && textBandColor == o.textBandColor
+            && textBandBlur == o.textBandBlur;
+    }
+
     /**
      * @brief Extract a SlideStyle from a Slide's current properties
      */

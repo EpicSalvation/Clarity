@@ -481,10 +481,8 @@ void Presentation::updateSlide(int flatIndex, const Slide& slide)
         }
         groupItem->updateSlide(pos.slideInItem, slide);
     } else {
-        // For SongItem/ScriptureItem, apply style as a per-slide override
-        // (text edits are ignored since slides are generated from source data)
-        SlideStyle style = SlideStyle::fromSlide(slide);
-        item->setSlideStyleOverride(pos.slideInItem, style);
+        // Songs and scripture are generated; the item remembers the changes
+        item->editSlide(pos.slideInItem, slide);
     }
 
     emit presentationModified();
@@ -524,9 +522,36 @@ void Presentation::removeSlide(int flatIndex)
             emit slidesChanged();
             emit presentationModified();
         }
+    } else if (auto* songItem = qobject_cast<SongItem*>(item)) {
+        // A section can take several slides, and they are deleted together
+        const QList<Slide> slides = songItem->cachedSlides();
+        const int section = slides[pos.slideInItem].groupIndex();
+        int first = pos.slideInItem;
+        while (first > 0 && slides[first - 1].groupIndex() == section)
+            --first;
+
+        // Signals are blocked for the same reason as above
+        songItem->blockSignals(true);
+        const bool removed = songItem->removeSlide(pos.slideInItem);
+        songItem->blockSignals(false);
+        if (!removed) {
+            removeItem(pos.itemIndex);   // that was all there was
+            return;
+        }
+
+        // Keep the current slide where it is
+        const int firstRemoved = flatIndex - pos.slideInItem + first;
+        const int removedCount = slides.count() - songItem->slideCount();
+        m_flatIndexValid = false;
+        rebuildFlatIndex();
+        if (m_currentSlideIndex >= firstRemoved + removedCount)
+            m_currentSlideIndex -= removedCount;
+        else if (m_currentSlideIndex >= firstRemoved)
+            m_currentSlideIndex = qBound(0, firstRemoved, m_cachedTotalSlides - 1);
+        emit slidesChanged();
+        emit presentationModified();
     } else {
-        // For SongItem/ScriptureItem, remove the whole item
-        qWarning("Removing entire item because individual slides cannot be removed from SongItem/ScriptureItem");
+        // Scripture: a passage can only be removed as a whole
         removeItem(pos.itemIndex);
     }
 }

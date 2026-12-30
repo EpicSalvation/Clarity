@@ -127,6 +127,12 @@ public:
      */
     bool removeSongSection(int orderIndex);
 
+    /**
+     * @brief Delete the title slide, or the section that a slide belongs to
+     * @return false if nothing would be left of the song; it is then unchanged
+     */
+    bool removeSlide(int slideInItem);
+
     // Settings manager (for CCLI display on title slides)
     SettingsManager* settingsManager() const { return m_settingsManager; }
     void setSettingsManager(SettingsManager* settings);
@@ -155,6 +161,10 @@ private slots:
     void onSongRemoved(int id);
 
 private:
+    /// Put sections in a new order, given as positions in the current order.
+    /// Every change goes through here so that edited slides move along.
+    void rearrangeSections(const QList<int>& positions);
+
     int m_songId;
     SongLibrary* m_songLibrary;
     SettingsManager* m_settingsManager;

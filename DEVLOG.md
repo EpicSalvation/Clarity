@@ -4,6 +4,40 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Edits of Song and Scripture Slides Are Kept
+
+### Summary
+Editing a song or scripture slide discarded everything except its look, without a word, and deleting one slide removed the whole song. Edits are now kept in the presentation, and deleting removes only what the question names.
+
+### Work Completed
+- **Editing**: text, notes, transition, auto-advance and "use own background" are stored in the presentation and survive saving, reopening and undo. "Set Auto-Advance" on a song slide works too. The library song is not changed.
+- **Inherited backgrounds**: adding a note no longer gives the slide its own background.
+- **Edits stay with their slide** when sections are moved, duplicated or deleted, and when the song changes in the library. Per-slide styles do too; they used to jump to another slide.
+- **Red letters**: opening a passage and pressing OK would have turned it plain. The editor now keeps the markup while the text is unchanged.
+- **Deleting**: removes the verse or chorus, or the title slide. The question names what will go. Scripture still goes as a whole, and the question says so.
+- **Copyright slide**: editing or deleting it did nothing. It now explains where the slide comes from.
+
+### Technical Decisions
+- **Edits belong to the presentation, not the library**, like the section order. A change for one Sunday shouldn't alter the song everywhere.
+- **Edits are matched by a hash of the original text**, because slide numbers shift. Wrong lyrics on screen are worse than a lost edit.
+- **A later correction in the library wins** over text edited here. Notes and timing are kept.
+- Changing words in a red-letter verse makes that slide plain; the editor can't edit the markup.
+
+### Testing
+- New `SlideEditTest` drives the real control window and editor. All but the custom-slide regression check failed before the change.
+
+### Issues/Blockers
+- Not tested on Windows. The new messages are not translated.
+- Older versions of Clarity ignore the stored edits, and drop them if they save the file.
+
+### Next Steps
+- Phone remote: on by default without a PIN.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Clearing the Screen Works Every Time
 
 ### Summary

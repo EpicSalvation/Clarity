@@ -278,46 +278,84 @@ QString SongItem::sectionLabelAt(int orderIndex) const
     return s.sections()[sectionIdx].label;
 }
 
-void SongItem::moveSongSection(int from, int to)
+namespace {
+/// [0, 1, ..., count - 1]
+QList<int> allPositions(int count)
 {
-    QList<int> order = sectionOrder();
-    if (from < 0 || from >= order.count() || to < 0 || to >= order.count() || from == to) {
-        return;
+    QList<int> positions;
+    for (int i = 0; i < count; ++i)
+        positions << i;
+    return positions;
+}
+} // namespace
+
+void SongItem::rearrangeSections(const QList<int>& positions)
+{
+    // Slides by section; a section can take several slides (max lines per
+    // slide), and the title slide belongs to none
+    const QList<Slide> slides = cachedSlides();
+    QList<int> newSlides;
+    QMap<int, QList<int>> slidesBySection;
+    for (int i = 0; i < slides.count(); ++i) {
+        if (slides[i].groupIndex() < 0)
+            newSlides << i;
+        else
+            slidesBySection[slides[i].groupIndex()] << i;
     }
 
-    order.move(from, to);
-    m_sectionOrder = order;
+    const QList<int> order = sectionOrder();
+    QList<int> newOrder;
+    for (int position : positions) {
+        newOrder << order[position];
+        newSlides << slidesBySection.value(position);
+    }
+
+    rearrangeSlideEdits(newSlides);
+    m_sectionOrder = newOrder;
     m_hasCustomSectionOrder = true;
     invalidateSlideCache();
     emit itemChanged();
+}
+
+void SongItem::moveSongSection(int from, int to)
+{
+    QList<int> positions = allPositions(sectionCount());
+    if (from < 0 || from >= positions.count() || to < 0 || to >= positions.count() || from == to) {
+        return;
+    }
+    positions.move(from, to);
+    rearrangeSections(positions);
 }
 
 void SongItem::duplicateSongSection(int orderIndex)
 {
-    QList<int> order = sectionOrder();
-    if (orderIndex < 0 || orderIndex >= order.count()) {
+    QList<int> positions = allPositions(sectionCount());
+    if (orderIndex < 0 || orderIndex >= positions.count()) {
         return;
     }
-
-    order.insert(orderIndex + 1, order[orderIndex]);
-    m_sectionOrder = order;
-    m_hasCustomSectionOrder = true;
-    invalidateSlideCache();
-    emit itemChanged();
+    positions.insert(orderIndex + 1, orderIndex);
+    rearrangeSections(positions);
 }
 
 bool SongItem::removeSongSection(int orderIndex)
 {
-    QList<int> order = sectionOrder();
-    if (order.count() <= 1 || orderIndex < 0 || orderIndex >= order.count()) {
+    QList<int> positions = allPositions(sectionCount());
+    if (positions.count() <= 1 || orderIndex < 0 || orderIndex >= positions.count()) {
         return false;
     }
+    positions.removeAt(orderIndex);
+    rearrangeSections(positions);
+    return true;
+}
 
-    order.removeAt(orderIndex);
-    m_sectionOrder = order;
-    m_hasCustomSectionOrder = true;
-    invalidateSlideCache();
-    emit itemChanged();
+bool SongItem::removeSlide(int slideInItem)
+{
+    const int section = sectionOrderIndexForSlide(slideInItem);
+    if (section >= 0)
+        return removeSongSection(section);
+    if (!m_includeTitleSlide || slideInItem != 0 || sectionCount() == 0)
+        return false;
+    setIncludeTitleSlide(false);
     return true;
 }
 

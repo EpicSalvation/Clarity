@@ -2,9 +2,45 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "PresentationItem.h"
+#include <QCryptographicHash>
+#include <QDebug>
+#include <QHash>
 #include <QJsonArray>
 
 namespace Clarity {
+
+namespace {
+
+/// Identifies a generated slide by its text (template slides keep it in zones).
+QString textHash(const Slide& slide)
+{
+    QString text = slide.text();
+    for (const TextZone& zone : slide.textZones())
+        text += '\n' + zone.text;
+    return QString::fromLatin1(
+        QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha1).toHex());
+}
+
+void copyText(const Slide& from, Slide& to)
+{
+    to.setText(from.text());
+    to.setRichText(from.richText());
+    to.setSlideTemplate(from.slideTemplate());
+    to.setTextZones(from.textZones());
+}
+
+bool sameText(const Slide& a, const Slide& b)
+{
+    if (a.slideTemplate() != b.slideTemplate())
+        return false;
+    // Template slides only show their zones. Their plain text is unused, and
+    // the editor empties it, so it must not count as a difference.
+    if (a.slideTemplate() != SlideTemplate::Blank)
+        return a.textZones() == b.textZones();
+    return a.text() == b.text() && a.richText() == b.richText();
+}
+
+} // namespace
 
 PresentationItem::PresentationItem(QObject* parent)
     : QObject(parent)
@@ -32,6 +68,7 @@ QList<Slide> PresentationItem::cachedSlides() const
 {
     if (!m_cacheValid) {
         m_cachedSlides = generateSlides();
+        matchEditsToSlides(m_cachedSlides);
 
         // Apply per-slide style overrides on top of generated slides
         for (auto it = m_perSlideStyles.constBegin(); it != m_perSlideStyles.constEnd(); ++it) {
@@ -42,9 +79,156 @@ QList<Slide> PresentationItem::cachedSlides() const
             }
         }
 
+        // Apply the user's other edits
+        for (auto it = m_slideEdits.constBegin(); it != m_slideEdits.constEnd(); ++it) {
+            if (it.key() < 0 || it.key() >= m_cachedSlides.count())
+                continue;
+            Slide& slide = m_cachedSlides[it.key()];
+            const SlideEdit& edit = it.value();
+
+            // If the text was since changed in the library, that is the newer
+            // version: show it rather than the edit of the old one. The rest
+            // still applies as long as this is the same verse or chorus.
+            const bool sourceUnchanged = textHash(slide) == edit.sourceHash;
+            if (!sourceUnchanged && slide.groupLabel() != edit.section)
+                continue;
+            if (edit.hasText) {
+                if (sourceUnchanged)
+                    copyText(edit.values, slide);
+                else
+                    qWarning() << "Edited slide" << it.key() << "of" << displayName()
+                               << "shows the library's text, which changed after the edit";
+            }
+            slide.setNotes(edit.values.notes());
+            slide.setTransitionType(edit.values.transitionType());
+            slide.setTransitionDuration(edit.values.transitionDuration());
+            slide.setAutoAdvanceDuration(edit.values.autoAdvanceDuration());
+            if (edit.ownBackground)
+                slide.setHasExplicitBackground(*edit.ownBackground);
+        }
+
         m_cacheValid = true;
     }
     return m_cachedSlides;
+}
+
+void PresentationItem::matchEditsToSlides(const QList<Slide>& generated) const
+{
+    // Styles saved by older versions have no record of their slide yet
+    for (auto it = m_perSlideStyles.constBegin(); it != m_perSlideStyles.constEnd(); ++it) {
+        if (!m_slideEdits.contains(it.key()))
+            m_slideEdits.insert(it.key(), SlideEdit());
+    }
+    if (m_slideEdits.isEmpty())
+        return;
+
+    // All slides with a given text, in order: {hash of "chorus": [2, 4]}
+    QHash<QString, QList<int>> slidesByHash;
+    QStringList hashes;
+    for (int i = 0; i < generated.count(); ++i) {
+        hashes << textHash(generated[i]);
+        slidesByHash[hashes.last()] << i;
+    }
+
+    QMap<int, SlideStyle> styles;
+    QMap<int, SlideEdit> edits;
+    const auto place = [&](int from, int to, const SlideEdit& edit) {
+        if (edits.contains(to)) {
+            qWarning() << "Dropped an edit of" << displayName()
+                       << "because its slide no longer exists";
+            return;
+        }
+        edits.insert(to, edit);
+        if (m_perSlideStyles.contains(from))
+            styles.insert(to, m_perSlideStyles[from]);
+    };
+
+    // Edits whose slide was found go first, so that they get their place
+    QList<int> notFound;
+    for (auto it = m_slideEdits.constBegin(); it != m_slideEdits.constEnd(); ++it) {
+        SlideEdit edit = it.value();
+        int index = it.key();
+        const bool inRange = index >= 0 && index < generated.count();
+
+        if (edit.sourceHash.isEmpty() && inRange) {
+            edit.sourceHash = hashes[index];
+            edit.section = generated[index].groupLabel();
+        }
+
+        const QList<int> candidates = slidesByHash.value(edit.sourceHash);
+        if (edit.occurrence < 0 && inRange && hashes[index] == edit.sourceHash) {
+            edit.occurrence = candidates.indexOf(index);
+        } else if (edit.occurrence >= 0 && !candidates.isEmpty()) {
+            edit.occurrence = qMin(edit.occurrence, int(candidates.count()) - 1);
+            index = candidates[edit.occurrence];
+        } else {
+            notFound << index;
+            continue;
+        }
+        place(it.key(), index, edit);
+    }
+    for (int index : notFound)
+        place(index, index, m_slideEdits[index]);
+
+    m_slideEdits = edits;
+    m_perSlideStyles = styles;
+}
+
+void PresentationItem::editSlide(int slideIndex, const Slide& edited)
+{
+    const QList<Slide> current = cachedSlides();
+    const QList<Slide> generated = generateSlides();
+    if (slideIndex < 0 || slideIndex >= current.count() || slideIndex >= generated.count()) {
+        qWarning() << "Cannot edit slide" << slideIndex << "of" << displayName();
+        return;
+    }
+    const Slide& before = current[slideIndex];
+
+    // A new edit is based on the text as it is now
+    SlideEdit edit;
+    edit.hasText = !sameText(edited, generated[slideIndex]);
+    if (edit.hasText)
+        copyText(edited, edit.values);
+    edit.values.setNotes(edited.notes());
+    edit.values.setTransitionType(edited.transitionType());
+    edit.values.setTransitionDuration(edited.transitionDuration());
+    edit.values.setAutoAdvanceDuration(edited.autoAdvanceDuration());
+
+    // Only store a style if the look was changed. A style gives the slide its
+    // own background, so storing one along with, say, a note would stop the
+    // slide from inheriting the background of the slides before it.
+    const SlideStyle style = SlideStyle::fromSlide(edited);
+    if (!(style == SlideStyle::fromSlide(before))
+        || (edited.hasExplicitBackground() && !before.hasExplicitBackground())) {
+        m_perSlideStyles[slideIndex] = style;
+    }
+    const bool ownByDefault = m_perSlideStyles.contains(slideIndex)
+        || generated[slideIndex].hasExplicitBackground();
+    if (edited.hasExplicitBackground() != ownByDefault)
+        edit.ownBackground = edited.hasExplicitBackground();
+
+    m_slideEdits[slideIndex] = edit;
+    invalidateSlideCache();
+    emit itemChanged();
+}
+
+void PresentationItem::rearrangeSlideEdits(const QList<int>& oldIndices)
+{
+    QMap<int, SlideStyle> styles;
+    QMap<int, SlideEdit> edits;
+    for (int i = 0; i < oldIndices.count(); ++i) {
+        const int old = oldIndices[i];
+        if (m_perSlideStyles.contains(old))
+            styles.insert(i, m_perSlideStyles[old]);
+        if (m_slideEdits.contains(old)) {
+            SlideEdit edit = m_slideEdits[old];
+            // The 2nd chorus may be the 1st one now: count again next time
+            edit.occurrence = -1;
+            edits.insert(i, edit);
+        }
+    }
+    m_perSlideStyles = styles;
+    m_slideEdits = edits;
 }
 
 int PresentationItem::slideCount() const
@@ -64,6 +248,19 @@ void PresentationItem::setItemStyle(const SlideStyle& style)
     m_itemStyle = style;
     m_hasCustomStyle = true;
     m_perSlideStyles.clear();  // Group-level style supersedes per-slide overrides
+    for (SlideEdit& edit : m_slideEdits) {
+        edit.ownBackground.reset();
+        // Edited template slides carry their own fonts and colors. Restyle them
+        // the way the scripture items style theirs, or they'd keep the old look.
+        QList<TextZone> zones = edit.values.textZones();
+        for (TextZone& zone : zones) {
+            zone.textColor = style.textColor;
+            zone.fontFamily = style.fontFamily;
+            if (zone.id != "reference")
+                zone.fontSize = style.fontSize;
+        }
+        edit.values.setTextZones(zones);
+    }
     invalidateSlideCache();
     emit itemChanged();
 }
@@ -78,7 +275,11 @@ void PresentationItem::clearCustomStyle()
 
 void PresentationItem::setSlideStyleOverride(int slideIndex, const SlideStyle& style)
 {
+    cachedSlides();   // brings the slide numbers of existing edits up to date
     m_perSlideStyles[slideIndex] = style;
+    // Picking a style includes its background
+    if (m_slideEdits.contains(slideIndex))
+        m_slideEdits[slideIndex].ownBackground.reset();
     invalidateSlideCache();
     emit itemChanged();
 }
@@ -229,6 +430,36 @@ QJsonObject PresentationItem::baseToJson() const
         json["slideStyles"] = slideStylesJson;
     }
 
+    // Serialize per-slide edits
+    if (!m_slideEdits.isEmpty()) {
+        QJsonArray editsJson;
+        for (auto it = m_slideEdits.constBegin(); it != m_slideEdits.constEnd(); ++it) {
+            const SlideEdit& edit = it.value();
+            // Of the slide's many fields, only these belong to an edit
+            const QJsonObject values = edit.values.toJson();
+            QJsonObject editJson;
+            for (const char* key : {"notes", "transitionType", "transitionDuration",
+                                    "autoAdvanceDuration"}) {
+                if (values.contains(key))
+                    editJson[key] = values[key];
+            }
+            if (edit.hasText) {
+                for (const char* key : {"text", "richText", "slideTemplate", "textZones"}) {
+                    if (values.contains(key))
+                        editJson[key] = values[key];
+                }
+            }
+            if (edit.ownBackground)
+                editJson["ownBackground"] = *edit.ownBackground;
+            editJson["index"] = it.key();
+            editJson["sourceHash"] = edit.sourceHash;
+            editJson["occurrence"] = edit.occurrence;
+            editJson["section"] = edit.section;
+            editsJson.append(editJson);
+        }
+        json["slideEdits"] = editsJson;
+    }
+
     return json;
 }
 
@@ -347,6 +578,26 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
             style.readLegibilityJson(ssJson);
             m_perSlideStyles[slideIndex] = style;
         }
+    }
+
+    // Deserialize per-slide edits
+    const QJsonArray editsJson = json["slideEdits"].toArray();
+    for (const QJsonValue& value : editsJson) {
+        const QJsonObject editJson = value.toObject();
+        const int index = editJson["index"].toInt(-1);
+        if (index < 0) {
+            qWarning() << "Ignoring a slide edit without a valid slide number";
+            continue;
+        }
+        SlideEdit edit;
+        edit.sourceHash = editJson["sourceHash"].toString();
+        edit.occurrence = editJson["occurrence"].toInt(-1);
+        edit.section = editJson["section"].toString();
+        edit.hasText = editJson.contains("text");
+        if (editJson.contains("ownBackground"))
+            edit.ownBackground = editJson["ownBackground"].toBool();
+        edit.values = Slide::fromJson(editJson);
+        m_slideEdits[index] = edit;
     }
 }
 

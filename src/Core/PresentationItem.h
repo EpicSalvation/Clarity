@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QUuid>
+#include <optional>
 
 namespace Clarity {
 
@@ -129,6 +130,17 @@ public:
     void setSlideStyleOverride(int slideIndex, const SlideStyle& style);
 
     /**
+     * @brief Keep a user's edit of one generated slide
+     * @param slideIndex Index of the slide within this item
+     * @param edited The slide as the user wants it
+     *
+     * Slides of songs and scripture are regenerated from the library, so the
+     * edit is stored in this item and re-applied each time. The library itself
+     * is not changed: the edit belongs to this presentation only.
+     */
+    void editSlide(int slideIndex, const Slide& edited);
+
+    /**
      * @brief Clear the style override for a specific slide index
      */
     void clearSlideStyleOverride(int slideIndex);
@@ -227,15 +239,51 @@ protected:
      */
     void applyStyleToSlide(Slide& slide) const;
 
+    /**
+     * @brief Move edits and per-slide styles along when slides are rearranged
+     * @param oldIndices For each new slide position, the slide that is now there.
+     *        A slide listed twice was duplicated; one left out was removed.
+     *
+     * Call before the source data changes, with cachedSlides() up to date.
+     */
+    void rearrangeSlideEdits(const QList<int>& oldIndices);
+
+    /**
+     * @brief What the user changed on one generated slide
+     *
+     * WHY IT REMEMBERS WHERE IT CAME FROM: a slide number alone is not enough.
+     * If a verse is added to the song in the library, every later slide shifts,
+     * and edited lyrics would appear in the wrong place. So each edit remembers
+     * the text it was made on, and follows it.
+     *
+     * Only a hash of that text is kept: the ESV licence limits how much of the
+     * text may be stored, so no copies should end up in the file by accident.
+     */
+    struct SlideEdit {
+        QString sourceHash;    ///< Hash of the unedited text (empty: not recorded yet)
+        int occurrence = -1;   ///< Which slide with that text, e.g. the 2nd chorus (-1: trust the index)
+        QString section;       ///< Section label, e.g. "Verse 2"
+
+        bool hasText = false;  ///< Whether the text was edited (otherwise it follows the library)
+        std::optional<bool> ownBackground;  ///< "Use own background", if different from the default
+        Slide values;          ///< Holds the edited text, notes, transition and auto-advance
+    };
+
     QString m_uuid;
     SlideStyle m_itemStyle;
     bool m_hasCustomStyle;
-    QMap<int, SlideStyle> m_perSlideStyles;  ///< Per-slide style overrides
+    // Keyed by slide index. Mutable because generating the slides can reveal
+    // that they moved, and the keys are then updated (matchEditsToSlides).
+    mutable QMap<int, SlideStyle> m_perSlideStyles;  ///< Per-slide style overrides
+    mutable QMap<int, SlideEdit> m_slideEdits;       ///< Per-slide edits; every style has one too
     int m_defaultAutoAdvanceDuration;        ///< Group-level auto-advance (seconds, 0 = disabled)
 
     // Slide cache
     mutable QList<Slide> m_cachedSlides;
     mutable bool m_cacheValid;
+
+private:
+    void matchEditsToSlides(const QList<Slide>& generated) const;
 };
 
 } // namespace Clarity

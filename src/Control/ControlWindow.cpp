@@ -1648,6 +1648,7 @@ void ControlWindow::onEditSlide()
     // Map from proxy index to source index
     QModelIndex sourceIndex = m_slideFilterProxy->mapToSource(currentIndex);
     int index = sourceIndex.isValid() ? sourceIndex.row() : currentIndex.row();
+    if (explainAutomaticSlide(index)) return;
     Slide currentSlide = m_presentationModel->getSlide(index);
 
     // Open editor dialog
@@ -1666,6 +1667,61 @@ void ControlWindow::onEditSlide()
     }
 }
 
+bool ControlWindow::explainAutomaticSlide(int flatIndex)
+{
+    // The copyright slide at the end belongs to no item in the presentation, so
+    // there is nothing to store a change in. Say so instead of ignoring it.
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!presentation || presentation->positionForFlatIndex(flatIndex).isValid())
+        return false;
+
+    QMessageBox::information(this, tr("Copyright Slide"),
+        tr("This slide is created automatically from the credits of your songs and "
+           "scripture, so it can't be changed here. You can turn it off under "
+           "Settings > Copyright."));
+    return true;
+}
+
+QString ControlWindow::deleteQuestion(int flatIndex) const
+{
+    // Slides of songs and scripture can't all be deleted one by one, so say
+    // exactly what will go. "Delete this slide?" used to remove the whole song.
+    Presentation* presentation = m_presentationModel->presentation();
+    const SlidePosition position = presentation->positionForFlatIndex(flatIndex);
+    PresentationItem* item = presentation->itemAt(position.itemIndex);
+
+    if (auto* song = qobject_cast<SongItem*>(item)) {
+        const QString unchanged = tr("The song in your library will not change.");
+        const int section = song->sectionOrderIndexForSlide(position.slideInItem);
+        // The last section takes the song with it (see SongItem::removeSlide)
+        if (song->sectionCount() > (section >= 0 ? 1 : 0)) {
+            if (section < 0) {
+                return tr("Remove the title slide of \"%1\" from this presentation?")
+                           .arg(song->displayName()) + "\n\n" + unchanged;
+            }
+            int slideCount = 0;
+            for (const Slide& slide : song->cachedSlides())
+                slideCount += slide.groupIndex() == section ? 1 : 0;
+            const QString label = song->sectionLabelAt(section);
+            const QString question = slideCount > 1
+                ? tr("Delete all %1 slides of \"%2\" from this presentation?")
+                      .arg(slideCount).arg(label)
+                : tr("Delete \"%1\" from this presentation?").arg(label);
+            return question + "\n\n" + unchanged;
+        }
+        return tr("This is the last part of the song. Remove \"%1\" from this presentation?")
+                   .arg(song->displayName()) + "\n\n" + unchanged;
+    }
+
+    if (item && item->type() != PresentationItem::CustomSlideItemType
+        && item->type() != PresentationItem::SlideGroupItemType && item->slideCount() > 1) {
+        return tr("Slides of a scripture passage can't be deleted separately. "
+                  "Remove all %1 slides of \"%2\"?")
+            .arg(item->slideCount()).arg(item->displayName());
+    }
+    return tr("Are you sure you want to delete this slide?");
+}
+
 void ControlWindow::onDeleteSlide()
 {
     QModelIndex currentIndex = m_slideGridView->currentIndex();
@@ -1678,11 +1734,13 @@ void ControlWindow::onDeleteSlide()
     QModelIndex sourceIndex = m_slideFilterProxy->mapToSource(currentIndex);
     int index = sourceIndex.isValid() ? sourceIndex.row() : currentIndex.row();
 
+    if (explainAutomaticSlide(index)) return;
+
     // Confirm deletion
     QMessageBox::StandardButton reply = QMessageBox::question(
         this,
         tr("Delete Slide"),
-        tr("Are you sure you want to delete this slide?"),
+        deleteQuestion(index),
         QMessageBox::Yes | QMessageBox::No
     );
 
@@ -1690,10 +1748,8 @@ void ControlWindow::onDeleteSlide()
         saveUndoSnapshot(tr("Delete Slide"));
         m_presentationModel->removeSlide(index);
 
-        // Update UI to select next available slide
         if (m_presentationModel->rowCount() > 0) {
-            int newIndex = qMin(index, m_presentationModel->rowCount() - 1);
-            m_presentationModel->setCurrentSlideIndex(newIndex);
+            // removeSlide() has already moved the current slide if necessary
             broadcastCurrentSlide();
         } else {
             // No slides left, clear output
@@ -1959,6 +2015,7 @@ void ControlWindow::onSetSlideAutoAdvance()
     if (!presentation) return;
 
     int flatIndex = sourceIndex.row();
+    if (explainAutomaticSlide(flatIndex)) return;
     Slide slide = presentation->slideAt(flatIndex);
 
     bool ok;
@@ -3081,6 +3138,7 @@ void ControlWindow::onApplyTheme()
             for (int i = 0; i < slideCount; i++) {
                 Slide slide = presentation->getSlide(i);
                 theme.applyToSlide(slide);
+                slide.setHasExplicitBackground(true);   // the theme's, not an inherited one
                 presentation->updateSlide(i, slide);
             }
 
@@ -3097,6 +3155,7 @@ void ControlWindow::onApplyTheme()
                 int index = sourceIndex.isValid() ? sourceIndex.row() : currentIndex.row();
                 Slide slide = m_presentationModel->getSlide(index);
                 theme.applyToSlide(slide);
+                slide.setHasExplicitBackground(true);
                 m_presentationModel->updateSlide(index, slide);
 
                 if (index == m_presentationModel->currentSlideIndex()) {

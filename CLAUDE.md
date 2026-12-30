@@ -387,6 +387,26 @@ Complete JSON representation of a presentation document.
 
 ---
 
+### Edits of Generated Slides
+
+Slides of songs and scripture are regenerated from the library. What the user changes on one of them is stored in the item, in `slideEdits`, and applies to that presentation only. The library is never changed.
+
+```json
+"slideEdits": [
+  { "index": 3, "sourceHash": "7f1c...", "occurrence": 0, "section": "Verse 2",
+    "text": "Edited lyrics", "notes": "Slower", "autoAdvanceDuration": 7 }
+]
+```
+
+- `sourceHash`, `occurrence`: hash of the unedited text and which slide with that text it is (the 2nd chorus is `1`). The edit follows its slide by these; `index` is only the fallback.
+- `section`: section label. If the text changed in the library, notes and timing are kept for the same section, and the library's text is shown.
+- `text`, `richText`, `slideTemplate`, `textZones`: only present if the text was edited.
+- `ownBackground`: only present if it differs from the default.
+
+**Implementation**: `PresentationItem::editSlide()` and `matchEditsToSlides()`. Anything that rearranges slides must call `rearrangeSlideEdits()`.
+
+---
+
 ### File Format Specification
 
 #### File Extension

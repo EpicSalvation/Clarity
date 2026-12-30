@@ -191,6 +191,8 @@ private:
     void broadcastCurrentSlide();
     void sendCurrentStateTo(const QString& clientType);
     void updateLivePreview();
+    bool explainAutomaticSlide(int flatIndex);   ///< True (and tells the user) if it can't be changed
+    QString deleteQuestion(int flatIndex) const; ///< Names exactly what deleting this slide removes
     Slide liveSlide() const;               ///< What the audience should see now, unless blacked out
     QJsonObject liveOutputMessage() const; ///< liveSlide(), to be shown without a transition
     QJsonObject outputMessage(const Slide& currentSlide) const;
