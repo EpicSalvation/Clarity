@@ -4,6 +4,35 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Sleep Prevention
+
+### Summary
+Windows no longer turns off the projector or puts the computer to sleep while the output is showing, for example during a long sermon when nobody touches the keyboard.
+
+### Work Completed
+- `SleepBlocker` (new) asks Windows to stay awake. The output display activates it while its window is visible, and releases it when the output is hidden, closed or loses its screen.
+
+### Technical Decisions
+- **Exception to "no Windows-specific APIs"**: approved by the project owner, since Qt offers no equivalent. The call is confined to `SleepBlocker.cpp` and does nothing on other systems.
+- **In the output process, not the control app**: the projector stays on if the control app crashes, and Windows drops the request by itself if the output crashes.
+
+### Testing
+- `DisplayWindowTest` checks when staying awake is requested.
+- The Windows code was compiled with MinGW, but not run.
+
+### Issues/Blockers
+- Needs a check on Windows: with the output showing, `powercfg /requests` (as administrator) should list Clarity under DISPLAY and SYSTEM, and stop listing it once the output is hidden.
+- Closing the lid or choosing Sleep still puts the computer to sleep. A classic screen saver, if enabled, may still start.
+- NDI output and the confidence monitor don't keep the computer awake on their own.
+
+### Next Steps
+- Run the Windows check above.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Display Failure Handling
 
 ### Summary
@@ -45,12 +74,11 @@ Made Clarity cope with display failures during a service: a crashed output is re
 - Screens are remembered by number. If Windows renumbers them, a chosen screen can point at the wrong one; Automatic is not affected.
 - With only two screens, an automatic confidence monitor still opens on the operator's screen, as before.
 - A display that freezes but stays connected is not detected.
-- Nothing stops the computer from sleeping yet. That needs a Windows API, which the project rules exclude.
+- Nothing stops the computer from sleeping yet (added in the entry above).
 - New messages are not translated yet (es, de, fr).
 
 ### Next Steps
 - Test unplugging a projector on Windows.
-- Decide on sleep prevention.
 
 ### Commit(s)
 Branch: `claude/relaxed-volta-a1809z`

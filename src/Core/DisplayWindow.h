@@ -13,6 +13,7 @@
 namespace Clarity {
 
 class IpcClient;
+class SleepBlocker;
 
 /**
  * @brief Puts a display's fullscreen window on the right screen and keeps it there
@@ -70,6 +71,14 @@ public:
      * "screenStatus" whenever the window's situation changes.
      */
     void setIpcClient(IpcClient* client);
+
+    /**
+     * @brief Keep the computer awake while this window is showing
+     *
+     * Not while it is hidden: an output left running in the background
+     * shouldn't keep the computer on all week. Call before start().
+     */
+    void setSleepBlocker(SleepBlocker* blocker);
 
     /// Place the window and show it. Call once, when the window is ready.
     void start();

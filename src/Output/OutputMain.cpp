@@ -4,6 +4,7 @@
 #include "OutputMain.h"
 #include "OutputDisplay.h"
 #include "Core/DisplayWindow.h"
+#include "Core/SleepBlocker.h"
 #include "Core/Version.h"
 #include <QGuiApplication>
 #include <QIcon>
@@ -72,12 +73,18 @@ int OutputMain::run(int argc, char* argv[])
         return -1;
     }
 
+    // Lives in this process rather than the control app, so the projector stays
+    // on even if the control app crashes. Declared before displayWindow, which
+    // uses it.
+    SleepBlocker sleepBlocker;
+
     // Shows the window on the right screen, and follows that screen if it is
     // unplugged and reconnected later
     DisplayWindow displayWindow(window, screenIndex);
     if (parser.isSet(waitOption))
         displayWindow.waitForOwnScreen();
     displayWindow.setIpcClient(displayController.ipcClient());
+    displayWindow.setSleepBlocker(&sleepBlocker);
     displayWindow.start();
 
     return app.exec();

@@ -10,6 +10,7 @@
  */
 
 #include "Core/DisplayWindow.h"
+#include "Core/SleepBlocker.h"
 
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -208,6 +209,30 @@ private slots:
         QCOMPARE(status.count(), 1);
         connectScreens({LAPTOP, PROJECTOR});
         QTRY_COMPARE(placeOf(window), PROJECTOR);
+    }
+
+    // Only checks when it is requested; that Windows obeys needs a manual test
+    void computerIsKeptAwakeOnlyWhileShowing()
+    {
+        connectScreens({LAPTOP, PROJECTOR});
+        QWindow window;
+        SleepBlocker blocker;
+        DisplayWindow display(&window, 1);
+        display.setSleepBlocker(&blocker);
+        QVERIFY(!blocker.isActive());
+
+        display.start();
+        QVERIFY(blocker.isActive());
+
+        display.toggleVisibility();       // hidden by the operator
+        QVERIFY(!blocker.isActive());
+        display.toggleVisibility();
+        QVERIFY(blocker.isActive());
+
+        connectScreens({LAPTOP});         // unplugged
+        QTRY_VERIFY(!blocker.isActive());
+        connectScreens({LAPTOP, PROJECTOR});
+        QTRY_VERIFY(blocker.isActive());
     }
 
     void changedSettingMovesTheWindow()

@@ -81,6 +81,8 @@ add_library(ClarityCore STATIC
     src/Core/RecoveryStore.cpp
     src/Core/DisplayWindow.h
     src/Core/DisplayWindow.cpp
+    src/Core/SleepBlocker.h
+    src/Core/SleepBlocker.cpp
     src/Core/Song.h
     src/Core/Song.cpp
     src/Core/SongLibrary.h

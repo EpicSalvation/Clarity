@@ -3,6 +3,7 @@
 
 #include "DisplayWindow.h"
 #include "IpcClient.h"
+#include "SleepBlocker.h"
 #include <QDebug>
 #include <QGuiApplication>
 #include <QScreen>
@@ -71,6 +72,13 @@ void DisplayWindow::setIpcClient(IpcClient* client)
     };
     connect(client, &IpcClient::connected, this, report);
     connect(this, &DisplayWindow::statusChanged, client, report);
+}
+
+void DisplayWindow::setSleepBlocker(SleepBlocker* blocker)
+{
+    connect(this, &DisplayWindow::statusChanged, this, [this, blocker] {
+        blocker->setActive(visible());
+    });
 }
 
 void DisplayWindow::avoidScreenOf(int otherSetting)
