@@ -212,7 +212,7 @@ Clears the output display (black screen).
 **Fields**:
 - `type` (string, required): Always `"clearOutput"`
 
-**Usage**: Sent from ControlWindow clear button (ControlWindow.cpp:207-209)
+**Usage**: Sent by `ControlWindow::onClearOutput()` for a blackout (`B`, Escape, or after the live slide was deleted)
 
 ---
 
@@ -256,6 +256,14 @@ Sent by every client on a normal exit. A client that disconnects **without** it 
 ```json
 { "type": "closing" }
 ```
+
+### Live and viewed slide
+What is on screen and what the operator is looking at are two different slides.
+- `Presentation::currentSlideIndex()` is the live one, `viewedSlideIndex()` / `viewedItemIndex()` the selected one. Commands act on the viewed one. Both follow their slide through every change (`SlideBookmark`), so never adjust them by hand.
+- `ControlWindow::goLive()` is the only way to put a different slide on screen. Call it only for something the operator did to show a slide.
+- After changing the presentation, don't send anything. `refreshLive()` runs by itself and updates the displays only if the live slide changed.
+- `m_liveSlide` is the slide as the audience sees it. Use it, not `resolvedSlideAt()`, for anything that shows the live slide.
+- After deleting the live slide, `currentSlideRemoved()` is true and the screen is black.
 
 ### Sending from the server
 Writing to a dead client removes it from `IpcServer::m_clients` during the write. Never loop over `m_clients` itself while sending; use `writeTo()` on a copy of the list.

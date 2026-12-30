@@ -37,6 +37,13 @@ add_executable(SlideEditTest SlideEditTest.cpp TestSupport.h)
 target_link_libraries(SlideEditTest PRIVATE ClarityControlForTests)
 add_test(NAME SlideEdit COMMAND SlideEditTest)
 
+# Preparing slides while others are on screen.
+add_executable(PrepareTest PrepareTest.cpp TestSupport.h)
+target_link_libraries(PrepareTest PRIVATE ClarityControlForTests)
+target_compile_definitions(PrepareTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME Prepare COMMAND PrepareTest)
+
 # Who may use the phone remote.
 add_executable(RemoteSecurityTest RemoteSecurityTest.cpp TestSupport.h)
 target_link_libraries(RemoteSecurityTest PRIVATE ClarityControlForTests Qt6::WebSockets)
@@ -55,7 +62,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit RemoteSecurity PROPERTIES
+    ScreenOverride SlideEdit Prepare RemoteSecurity PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

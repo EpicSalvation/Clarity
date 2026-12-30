@@ -18,6 +18,9 @@
 #include "Core/CustomSlideItem.h"
 #include "Core/SlideGroupItem.h"
 #include "Core/Version.h"
+#include <QApplication>
+#include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QToolBar>
@@ -291,12 +294,38 @@ ControlWindow::ControlWindow(QWidget* parent)
     connect(m_itemListModel, &ItemListModel::aboutToMutate,
             this, &ControlWindow::saveUndoSnapshot);
 
-    // Update UI after drag-drop reorder in playlist
-    connect(m_presentationModel, &PresentationModel::itemsChanged, this, [this]() {
-        m_slideDelegate->invalidateCache();
-        updateUI();
-        broadcastCurrentSlide();
+    connect(m_presentationModel, &PresentationModel::itemsChanged,
+            m_slideDelegate, &SlideGridDelegate::invalidateCache);
+
+    // The one place that reacts to changes of the presentation, whether they
+    // come from a command, drag and drop, undo or the song library. Queued,
+    // because one command can cause several signals, some of them while the
+    // models are still being updated.
+    m_refreshTimer = new QTimer(this);
+    m_refreshTimer->setSingleShot(true);
+    m_refreshTimer->setInterval(0);
+    connect(m_refreshTimer, &QTimer::timeout, this, &ControlWindow::refreshLive);
+    connect(m_presentationModel, &PresentationModel::presentationModified,
+            m_refreshTimer, qOverload<>(&QTimer::start));
+
+    // Selecting with the keyboard, a right-click or by dragging. Two cases are
+    // not the operator's doing: updateUI() moving the selection, and Qt picking
+    // the first entry when a list gets the focus while nothing is selected. The
+    // latter happens between a model reset and the refresh that follows it.
+    connect(m_slideListView->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, [this](const QModelIndex& index) {
+        if (!m_updatingUI && !m_refreshTimer->isActive())
+            onItemClicked(index);
     });
+    connect(m_slideGridView->selectionModel(), &QItemSelectionModel::currentChanged,
+            this, [this](const QModelIndex& index) {
+        const QModelIndex source = m_slideFilterProxy->mapToSource(index);
+        if (!m_updatingUI && !m_refreshTimer->isActive() && source.isValid()
+            && m_presentationModel->presentation())
+            m_presentationModel->presentation()->viewSlide(source.row());
+    });
+
+    qApp->installEventFilter(this);   // for clickers, see eventFilter()
 
     // Invalidate thumbnail cache when model data changes
     connect(m_presentationModel, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex& topLeft, const QModelIndex& bottomRight) {
@@ -324,15 +353,6 @@ ControlWindow::ControlWindow(QWidget* parent)
     connect(m_settingsManager, &SettingsManager::slideGridModeChanged, this, [this](bool showAll) {
         m_slideFilterProxy->setShowAllSlides(showAll);
 
-        if (!showAll) {
-            // When switching to item-only mode, set the filter to the current item
-            int currentIndex = m_presentationModel->currentSlideIndex();
-            int itemIndex = m_itemListModel->itemIndexForSlide(currentIndex);
-            if (itemIndex >= 0) {
-                m_slideFilterProxy->setFilterItemIndex(itemIndex);
-            }
-        }
-
         // Invalidate the delegate cache and refresh the view
         m_slideDelegate->invalidateCache();
         m_slideGridView->viewport()->update();
@@ -359,6 +379,7 @@ ControlWindow::ControlWindow(QWidget* parent)
 
 ControlWindow::~ControlWindow()
 {
+    qApp->removeEventFilter(this);
 }
 
 void ControlWindow::setupUI()
@@ -572,6 +593,8 @@ void ControlWindow::setupUI()
     m_slideListView->setDefaultDropAction(Qt::MoveAction);
     connect(m_slideListView, &QListView::clicked, this, &ControlWindow::onItemClicked);
     connect(m_slideListView, &QListView::doubleClicked, this, &ControlWindow::onItemDoubleClicked);
+    m_playlistDelegate = new PlaylistDelegate(this);
+    m_slideListView->setItemDelegate(m_playlistDelegate);
     leftLayout->addWidget(m_slideListView);
 
     // Compact playlist buttons (+, -, up, down)
@@ -666,15 +689,24 @@ void ControlWindow::setupUI()
     gridPanelLayout->setContentsMargins(0, 0, 0, 0);
     gridPanelLayout->setSpacing(0);
 
-    // Grid toolbar — only visible when current item is a SlideGroupItem
+    // Grid toolbar — each button is only visible when it applies (see updateUI())
     QHBoxLayout* gridToolbar = new QHBoxLayout();
     gridToolbar->setContentsMargins(0, 0, 0, 2);
-    m_addSlideToGroupBtn = new QPushButton(tr("+"), this);
+    m_addSlideToGroupBtn = new QPushButton(this);
+    // An icon, because the button is too small for text with the style's padding
+    m_addSlideToGroupBtn->setIcon(AppStyle::themedIcon(":/icons/add.svg"));
+    m_addSlideToGroupBtn->setIconSize(iconSz);
     m_addSlideToGroupBtn->setToolTip(tr("Add slide to group"));
     m_addSlideToGroupBtn->setFixedSize(28, 24);
     m_addSlideToGroupBtn->setVisible(false);
     connect(m_addSlideToGroupBtn, &QPushButton::clicked, this, &ControlWindow::onAddSlideToGroup);
     gridToolbar->addWidget(m_addSlideToGroupBtn);
+    m_backToLiveButton = new QPushButton(this);
+    m_backToLiveButton->setObjectName("backToLiveButton");
+    m_backToLiveButton->setToolTip(tr("Show the slides of the item that is on screen"));
+    m_backToLiveButton->setVisible(false);
+    connect(m_backToLiveButton, &QPushButton::clicked, this, &ControlWindow::backToLive);
+    gridToolbar->addWidget(m_backToLiveButton);
     gridToolbar->addStretch();
     gridPanelLayout->addLayout(gridToolbar);
 
@@ -851,7 +883,9 @@ void ControlWindow::showLoadedPresentation(Presentation* presentation, const QSt
     m_itemListModel->setPresentation(presentation);
     m_presentationModel->setPresentation(presentation);
 
-    m_slideFilterProxy->setFilterItemIndex(0);
+    // A new presentation has slides, but none is live yet
+    presentation->gotoSlide(presentation->currentSlideIndex());
+    presentation->viewSlide(presentation->currentSlideIndex());
 
     m_undoManager->clear();
     m_currentFilePath = filePath;
@@ -859,7 +893,7 @@ void ControlWindow::showLoadedPresentation(Presentation* presentation, const QSt
     markClean();
     showEditingUI();
     updateUI();
-    broadcastCurrentSlide();
+    showLive();
 }
 
 void ControlWindow::closePresentation()
@@ -900,50 +934,168 @@ void ControlWindow::updateMenuStates()
 
 void ControlWindow::updateUI()
 {
-    if (!m_hasPresentation) return;
-    int currentIndex = m_presentationModel->currentSlideIndex();
-    int slideCount = m_presentationModel->rowCount();
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return;
 
-    // Update selection in item list view (items)
-    int itemIndex = m_itemListModel->itemIndexForSlide(currentIndex);
-    if (itemIndex >= 0) {
-        QModelIndex itemModelIndex = m_itemListModel->index(itemIndex);
-        m_slideListView->setCurrentIndex(itemModelIndex);
+    // Two different things: the lists select what the operator is looking at,
+    // and only the markers show what is live.
+    const int viewedItem = presentation->viewedItemIndex();
+    const int viewedSlide = presentation->viewedSlideIndex();
+    const bool hasLive = !presentation->currentSlideRemoved();
+    const int liveSlide = hasLive ? presentation->currentSlideIndex() : -1;
+    const int liveItem = hasLive ? m_itemListModel->itemIndexForSlide(liveSlide) : -1;
 
-        // Update the filter if not showing all slides
-        if (!m_settingsManager->showAllSlidesInGrid()) {
-            int oldFilterIndex = m_slideFilterProxy->filterItemIndex();
-            if (oldFilterIndex != itemIndex) {
-                m_slideFilterProxy->setFilterItemIndex(itemIndex);
-                // Invalidate delegate cache when filter changes
-                m_slideDelegate->invalidateCache();
-            }
-        }
+    m_updatingUI = true;
+    m_slideListView->setCurrentIndex(m_itemListModel->index(viewedItem));
+    if (!m_settingsManager->showAllSlidesInGrid() && viewedItem >= 0
+        && m_slideFilterProxy->filterItemIndex() != viewedItem) {
+        m_slideFilterProxy->setFilterItemIndex(viewedItem);
+        // Invalidate delegate cache when filter changes
+        m_slideDelegate->invalidateCache();
+    }
+    const QModelIndex inGrid =
+        m_slideFilterProxy->mapFromSource(m_presentationModel->index(viewedSlide));
+    if (inGrid.isValid())
+        m_slideGridView->setCurrentIndex(inGrid);
+    m_updatingUI = false;
+
+    PresentationItem* item = presentation->itemAt(viewedItem);
+    m_addSlideToGroupBtn->setVisible(item && item->type() == PresentationItem::SlideGroupItemType);
+
+    PresentationItem* live = presentation->itemAt(liveItem);
+    m_backToLiveButton->setVisible(live && live != item);
+    if (live) {
+        const QString name = m_backToLiveButton->fontMetrics().elidedText(
+            live->displayName(), Qt::ElideRight, 250);
+        m_backToLiveButton->setText(tr("← Back to live: %1").arg(name));
     }
 
-    // Update selection in grid view (slides) - use proxy model
-    if (slideCount > 0) {
-        QModelIndex sourceIndex = m_presentationModel->index(currentIndex);
-        QModelIndex proxyIndex = m_slideFilterProxy->mapFromSource(sourceIndex);
-        if (proxyIndex.isValid()) {
-            m_slideGridView->setCurrentIndex(proxyIndex);
-        }
-    }
-
-    // Show/hide the '+' button based on whether current item is a SlideGroupItem
-    Presentation* pres = m_presentationModel->presentation();
-    bool isSlideGroup = false;
-    if (pres && pres->currentItem()) {
-        isSlideGroup = (pres->currentItem()->type() == PresentationItem::SlideGroupItemType);
-    }
-    m_addSlideToGroupBtn->setVisible(isSlideGroup);
-
-    // Update the delegate to show "live" indicator on current slide
-    m_slideDelegate->setCurrentSlideIndex(currentIndex);
-    m_slideGridView->viewport()->update();  // Force repaint
+    m_slideDelegate->setCurrentSlideIndex(liveSlide);
+    m_playlistDelegate->setLiveItem(liveItem);
+    m_slideGridView->viewport()->update();
+    m_slideListView->viewport()->update();
 }
 
-void ControlWindow::broadcastCurrentSlide()
+void ControlWindow::goLive(int index)
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return;
+
+    // Keep showing the live slide in the grid, unless the operator is looking
+    // at another item. Also not while a dialog is open: a clicker or the phone
+    // can change slides then, and "insert after this item" must stay the item
+    // that was selected when the dialog was opened.
+    const int liveItem = m_itemListModel->itemIndexForSlide(presentation->currentSlideIndex());
+    const bool follow = !QApplication::activeModalWidget()
+        && (presentation->viewedSlideIndex() < 0 || presentation->viewedItemIndex() == liveItem);
+
+    if (!presentation->gotoSlide(index)) return;
+    if (follow)
+        presentation->viewSlide(index);
+    updateUI();
+    showLive();
+}
+
+void ControlWindow::refreshLive()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return;
+    m_refreshTimer->stop();
+    updateUI();
+
+    if (presentation->currentSlideRemoved()) {
+        // Don't show the slide that took its place: nobody has asked for it.
+        // An ordinary blackout, so the operator knows how to end it.
+        if (!m_isBlackout)
+            toggleScreenOverride(m_isBlackout);
+        updateRemoteServer();
+        return;
+    }
+
+    // Compare the slide itself, without what it inherits. With cascading
+    // backgrounds it can look different because an earlier slide was restyled,
+    // and that is preparing, not a change of the live slide.
+    const Slide source = presentation->currentSlide();
+    // Deleting a song from the library leaves only an error message to show
+    auto* song = qobject_cast<SongItem*>(presentation->currentItem());
+    const bool songDeleted = song && !song->songExists();
+    if (!songDeleted && source.toJson() != m_liveSource) {
+        rememberLiveSlide();
+        if (!m_isBlackout && appearance(liveSlide()) != m_lastAppearance)
+            sendToOutputs(liveOutputMessage());
+    }
+
+    if (!m_isBlackout) {   // which also blanks the previews and the confidence monitor
+        updateLivePreview();
+        m_livePreviewPanel->setOutputSlide(liveSlide());
+        // The next slide may have changed although the live one didn't
+        sendToConfidence();
+    }
+    updateRemoteServer();
+
+    // Preparing must not start the countdown again
+    if (autoAdvanceDuration() != m_liveAutoAdvance)
+        startAutoAdvanceForCurrentSlide();
+}
+
+void ControlWindow::rememberLiveSlide()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    const int index = presentation->currentSlideIndex();
+    m_liveSource = presentation->slideAt(index).toJson();
+    m_liveSlide = presentation->resolvedSlideAt(index);
+}
+
+QJsonObject ControlWindow::appearance(const Slide& slide) const
+{
+    // Without what can't be seen. Sending a slide again just because its notes
+    // changed would restart a background video.
+    QJsonObject json = slide.toJson();
+    for (const char* key : {"notes", "autoAdvanceDuration", "transitionType", "transitionDuration",
+                            "groupLabel", "groupIndex", "hasExplicitBackground"})
+        json.remove(QLatin1String(key));
+    json["redLetterColor"] = m_settingsManager->redLetterColor();
+    return json;
+}
+
+void ControlWindow::sendToOutputs(const QJsonObject& message)
+{
+    m_ipcServer->sendToClientType("output", message);
+    m_ipcServer->sendToClientType("ndi", message);
+    m_lastAppearance = appearance(liveSlide());
+}
+
+void ControlWindow::sendToConfidence()
+{
+    const QJsonObject message = confidenceMessageForCurrentSlide();
+    if (message == m_lastConfidenceMessage) return;
+    m_lastConfidenceMessage = message;
+    m_ipcServer->sendToClientType("confidence", message);
+}
+
+void ControlWindow::showItem(int itemIndex)
+{
+    m_presentationModel->presentation()->viewItem(itemIndex);
+    updateUI();
+}
+
+int ControlWindow::newItemIndex() const
+{
+    // After the item being viewed, which isn't necessarily the live one
+    Presentation* presentation = m_presentationModel->presentation();
+    const int viewed = presentation->viewedItemIndex();
+    return viewed >= 0 ? viewed + 1 : presentation->itemCount();
+}
+
+void ControlWindow::backToLive()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!presentation) return;
+    presentation->viewSlide(presentation->currentSlideIndex());
+    updateUI();
+}
+
+void ControlWindow::showLive()
 {
     // Clear all screen override states when broadcasting a slide
     m_isBlackout = false;
@@ -957,15 +1109,14 @@ void ControlWindow::broadcastCurrentSlide()
 
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation || presentation->slideCount() == 0) {
+        onClearOutput();   // e.g. to end a white screen when there is nothing else to show
         return;
     }
+    presentation->gotoSlide(presentation->currentSlideIndex());   // chosen now, if it wasn't
+    rememberLiveSlide();
 
     updateLivePreview();
-
-    // Send the slide to the output displays
-    const QJsonObject message = outputMessage(liveSlide());
-    m_ipcServer->sendToClientType("output", message);
-    m_ipcServer->sendToClientType("ndi", message);
+    sendToOutputs(outputMessage(liveSlide()));
 
     PresentationItem* currentItem = presentation->currentItem();
     if (currentItem) {
@@ -992,7 +1143,8 @@ void ControlWindow::broadcastCurrentSlide()
     }
 
     // Send the enhanced version (next slide, position, notes) to confidence monitors
-    m_ipcServer->sendToClientType("confidence", confidenceMessageForCurrentSlide());
+    m_lastConfidenceMessage = {};   // a blackout may have blanked them since
+    sendToConfidence();
 
     // Update remote control clients
     updateRemoteServer();
@@ -1011,7 +1163,7 @@ void ControlWindow::updateLivePreview()
     if (currentIndex < totalSlides - 1) {
         nextSlide = presentation->resolvedSlideAt(currentIndex + 1);
     }
-    m_livePreviewPanel->setSlides(presentation->resolvedSlideAt(currentIndex), nextSlide,
+    m_livePreviewPanel->setSlides(m_liveSlide, nextSlide,
                                   currentIndex, totalSlides);
 }
 
@@ -1055,13 +1207,12 @@ QJsonObject ControlWindow::confidenceMessageForCurrentSlide() const
 {
     Presentation* presentation = m_presentationModel->presentation();
     const int currentIndex = presentation->currentSlideIndex();
-    const Slide currentSlide = presentation->resolvedSlideAt(currentIndex);
 
     QJsonObject confidenceMessage;
     confidenceMessage["type"] = "confidenceData";
     confidenceMessage["currentIndex"] = currentIndex;
     confidenceMessage["totalSlides"] = presentation->slideCount();
-    confidenceMessage["currentSlide"] = currentSlide.toJson();
+    confidenceMessage["currentSlide"] = m_liveSlide.toJson();
 
     // Add next slide if available
     if (currentIndex < presentation->slideCount() - 1) {
@@ -1086,7 +1237,7 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
     // For a display that has just connected, possibly after a crash. It must
     // show what the other displays show, which is not always the slide: the
     // operator may have blacked the screen out. Sending only to this display,
-    // rather than calling broadcastCurrentSlide(), leaves that choice intact
+    // rather than calling showLive(), leaves that choice intact
     // and doesn't disturb displays that are already running.
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation || presentation->slideCount() == 0)
@@ -1111,21 +1262,15 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
 void ControlWindow::onPrevSlide()
 {
     if (!m_hasPresentation) return;
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->prevSlide()) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    goLive(m_presentationModel->currentSlideIndex() - 1);
 }
 
 void ControlWindow::onNextSlide()
 {
     if (!m_hasPresentation) return;
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->nextSlide()) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    // After the live slide was deleted, the next one has already moved up
+    const int index = m_presentationModel->currentSlideIndex();
+    goLive(m_presentationModel->presentation()->currentSlideRemoved() ? index : index + 1);
 }
 
 void ControlWindow::onClearOutput()
@@ -1154,11 +1299,8 @@ void ControlWindow::onSlideClicked(const QModelIndex& index)
         return;
     }
 
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->gotoSlide(sourceIndex.row())) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    m_presentationModel->presentation()->viewSlide(sourceIndex.row());
+    goLive(sourceIndex.row());
 }
 
 void ControlWindow::onClientConnected(QLocalSocket* client)
@@ -1227,6 +1369,11 @@ void ControlWindow::onSettings()
     dialog.setThemeManager(m_themeManager);
     dialog.setSongLibrary(m_songLibrary);
     dialog.exec();
+
+    // Some settings change how the live slide looks (themes, colors). Apply
+    // them now, on purpose, and not at some later unrelated edit.
+    m_liveSource = {};
+    refreshLive();
 }
 
 void ControlWindow::updateWindowTitle()
@@ -1447,37 +1594,23 @@ void ControlWindow::onSlideDoubleClicked(const QModelIndex& index)
 
 void ControlWindow::onItemClicked(const QModelIndex& index)
 {
-    if (!index.isValid()) {
-        return;
-    }
-
-    // When an item is clicked, navigate to its first slide
+    // Only shows the item's slides. Nothing goes live before a slide is clicked.
     Presentation* presentation = m_presentationModel->presentation();
-    if (!presentation) {
-        return;
-    }
+    if (!index.isValid() || !presentation) return;
 
-    int itemIndex = index.row();
-
-    // Update the slide filter to show this item's slides (unless showing all)
-    if (!m_settingsManager->showAllSlidesInGrid()) {
-        m_slideFilterProxy->setFilterItemIndex(itemIndex);
-        // Invalidate delegate cache when filter changes
-        m_slideDelegate->invalidateCache();
-        m_slideGridView->viewport()->update();
-    }
-
-    int firstSlideIndex = presentation->flatIndexForPosition(itemIndex, 0);
-
-    if (firstSlideIndex >= 0 && presentation->gotoSlide(firstSlideIndex)) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    // In the live item, select the live slide rather than the first one
+    const int live = presentation->currentSlideIndex();
+    if (!presentation->currentSlideRemoved()
+        && m_itemListModel->itemIndexForSlide(live) == index.row())
+        presentation->viewSlide(live);
+    else
+        presentation->viewItem(index.row());
+    updateUI();
 }
 
 void ControlWindow::onItemDoubleClicked(const QModelIndex& index)
 {
-    // Double-click on item - for now, just navigate to it
+    // Double-click on item - for now, just look at it
     // In the future, could open an item editor
     onItemClicked(index);
 }
@@ -1495,25 +1628,16 @@ void ControlWindow::restoreFromSnapshot(const QJsonObject& snapshot)
         snapshot, m_songLibrary, m_bibleDatabase, m_settingsManager);
     restored->setSettingsManager(m_settingsManager);
     restored->setThemeManager(m_themeManager);
+    restored->followSlidesOf(*m_presentationModel->presentation());
+
     // ItemListModel must be set first: PresentationModel::setPresentation deletes
-    // the old Presentation and emits itemsChanged, whose handler calls updateUI()
-    // which accesses m_itemListModel->presentation(). If ItemListModel still holds
-    // the old (deleted) pointer, that's a use-after-free.
+    // the old Presentation. If ItemListModel still holds the old (deleted)
+    // pointer when something asks it for an item, that's a use-after-free.
     m_itemListModel->setPresentation(restored);
     m_presentationModel->setPresentation(restored);
 
-    // Reset filter proxy
-    int currentIndex = restored->currentSlideIndex();
-    int itemIndex = m_itemListModel->itemIndexForSlide(currentIndex);
-    if (itemIndex >= 0) {
-        m_slideFilterProxy->setFilterItemIndex(itemIndex);
-    } else {
-        m_slideFilterProxy->setFilterItemIndex(0);
-    }
-
     m_slideDelegate->invalidateCache();
     updateUI();
-    broadcastCurrentSlide();
     markDirty();
 }
 
@@ -1558,13 +1682,9 @@ void ControlWindow::onAddSlide()
     if (dialog.exec() == QDialog::Accepted) {
         saveUndoSnapshot(tr("Add Slide"));
         Slide editedSlide = dialog.slide();
-        m_presentationModel->addSlide(editedSlide);
-
-        // Select the new slide
-        int newIndex = m_presentationModel->rowCount() - 1;
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(newIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(newIndex);
-        broadcastCurrentSlide();
+        const int itemIndex = newItemIndex();
+        m_presentationModel->insertItem(itemIndex, new CustomSlideItem(editedSlide));
+        showItem(itemIndex);
     }
 }
 
@@ -1573,9 +1693,9 @@ void ControlWindow::addSlideWithTemplate(SlideTemplate tmpl)
     if (!m_hasPresentation) return;
 
     Presentation* presentation = m_presentationModel->presentation();
-    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
+    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->viewedSlideIndex());
 
-    // Determine context: is the currently active slide inside a SlideGroupItem?
+    // Determine context: is the viewed slide inside a SlideGroupItem?
     SlideGroupItem* currentGroup = nullptr;
     if (currentPos.isValid()) {
         currentGroup = qobject_cast<SlideGroupItem*>(
@@ -1612,29 +1732,14 @@ void ControlWindow::addSlideWithTemplate(SlideTemplate tmpl)
         currentGroup->blockSignals(false);
         m_presentationModel->notifyGroupItemChanged();
 
-        int newFlatIndex = presentation->flatIndexForPosition(currentPos.itemIndex, insertAt);
-        if (newFlatIndex >= 0) {
-            m_slideGridView->setCurrentIndex(m_presentationModel->index(newFlatIndex, 0));
-            m_presentationModel->setCurrentSlideIndex(newFlatIndex);
-        }
+        presentation->viewSlide(presentation->flatIndexForPosition(currentPos.itemIndex, insertAt));
+        updateUI();
     } else {
-        // ── Insert as a new CustomSlideItem after the current playlist item ───
-        int insertItemIndex = currentPos.isValid()
-                                  ? currentPos.itemIndex + 1
-                                  : presentation->itemCount();
-
-        m_presentationModel->insertItem(insertItemIndex, new CustomSlideItem(editedSlide));
-
-        Presentation* updatedPres = m_presentationModel->presentation();
-        int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-        if (firstSlideIndex >= 0) {
-            m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-            m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-        }
+        // ── Insert as a new CustomSlideItem after the viewed playlist item ────
+        const int itemIndex = newItemIndex();
+        m_presentationModel->insertItem(itemIndex, new CustomSlideItem(editedSlide));
+        showItem(itemIndex);
     }
-
-    broadcastCurrentSlide();
-    updateUI();
 }
 
 void ControlWindow::onEditSlide()
@@ -1660,10 +1765,6 @@ void ControlWindow::onEditSlide()
         Slide editedSlide = dialog.slide();
         m_presentationModel->updateSlide(index, editedSlide);
 
-        // Broadcast updated slide if it's the current one
-        if (index == m_presentationModel->currentSlideIndex()) {
-            broadcastCurrentSlide();
-        }
     }
 }
 
@@ -1680,6 +1781,28 @@ bool ControlWindow::explainAutomaticSlide(int flatIndex)
            "scripture, so it can't be changed here. You can turn it off under "
            "Settings > Copyright."));
     return true;
+}
+
+QString ControlWindow::liveWarning(int flatIndex) const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (m_isBlackout || presentation->currentSlideRemoved())
+        return {};
+
+    // Songs lose a whole section at a time, scripture passages everything
+    const int live = presentation->currentSlideIndex();
+    const SlidePosition position = presentation->positionForFlatIndex(flatIndex);
+    const SlidePosition livePosition = presentation->positionForFlatIndex(live);
+    bool affected = position.itemIndex == livePosition.itemIndex;
+    PresentationItem* item = presentation->itemAt(position.itemIndex);
+    if (auto* song = qobject_cast<SongItem*>(item)) {
+        affected = affected && (song->sectionCount() <= 1
+            || presentation->slideAt(live).groupIndex()
+                   == presentation->slideAt(flatIndex).groupIndex());
+    } else if (qobject_cast<SlideGroupItem*>(item)) {
+        affected = live == flatIndex;
+    }
+    return affected ? tr("This is on screen now. The screen will go black.") + "\n\n" : QString();
 }
 
 QString ControlWindow::deleteQuestion(int flatIndex) const
@@ -1740,7 +1863,7 @@ void ControlWindow::onDeleteSlide()
     QMessageBox::StandardButton reply = QMessageBox::question(
         this,
         tr("Delete Slide"),
-        deleteQuestion(index),
+        liveWarning(index) + deleteQuestion(index),
         QMessageBox::Yes | QMessageBox::No
     );
 
@@ -1748,15 +1871,7 @@ void ControlWindow::onDeleteSlide()
         saveUndoSnapshot(tr("Delete Slide"));
         m_presentationModel->removeSlide(index);
 
-        if (m_presentationModel->rowCount() > 0) {
-            // removeSlide() has already moved the current slide if necessary
-            broadcastCurrentSlide();
-        } else {
-            // No slides left, clear output
-            onClearOutput();
-        }
-
-        updateUI();
+        // refreshLive() blacks out the screen if this was the live slide
     }
 }
 
@@ -1765,9 +1880,7 @@ void ControlWindow::onMoveSlideUp()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    // Get the item index for the current slide
-    int currentSlide = m_presentationModel->currentSlideIndex();
-    int itemIndex = m_itemListModel->itemIndexForSlide(currentSlide);
+    const int itemIndex = presentation->viewedItemIndex();
     if (itemIndex <= 0) {
         return; // Already at top or no item
     }
@@ -1776,10 +1889,8 @@ void ControlWindow::onMoveSlideUp()
     saveUndoSnapshot(tr("Move Item Up"));
     presentation->moveItem(itemIndex, itemIndex - 1);
 
-    // Refresh models and UI
     m_slideDelegate->invalidateCache();
     updateUI();
-    broadcastCurrentSlide();
 }
 
 void ControlWindow::onMoveSlideDown()
@@ -1787,9 +1898,7 @@ void ControlWindow::onMoveSlideDown()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    // Get the item index for the current slide
-    int currentSlide = m_presentationModel->currentSlideIndex();
-    int itemIndex = m_itemListModel->itemIndexForSlide(currentSlide);
+    const int itemIndex = presentation->viewedItemIndex();
     if (itemIndex < 0 || itemIndex >= presentation->itemCount() - 1) {
         return; // Already at bottom or no item
     }
@@ -1798,10 +1907,8 @@ void ControlWindow::onMoveSlideDown()
     saveUndoSnapshot(tr("Move Item Down"));
     presentation->moveItem(itemIndex, itemIndex + 1);
 
-    // Refresh models and UI
     m_slideDelegate->invalidateCache();
     updateUI();
-    broadcastCurrentSlide();
 }
 
 void ControlWindow::onSlideContextMenu(const QPoint& pos)
@@ -1891,11 +1998,9 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
         }
     }
 
-    // If clicked on a slide, select it first
-    if (hasSelection) {
+    // The commands act on the selected slide. Selecting it doesn't show it.
+    if (hasSelection)
         m_slideGridView->setCurrentIndex(index);
-        onSlideClicked(index);
-    }
 
     contextMenu.exec(m_slideGridView->mapToGlobal(pos));
 }
@@ -1950,17 +2055,19 @@ void ControlWindow::onDeleteSection()
         ? tr("Delete this section?")
         : tr("Delete section \"%1\"?").arg(sectionLabel);
 
-    if (QMessageBox::question(this, tr("Delete Section"), msg,
+    if (QMessageBox::question(this, tr("Delete Section"), liveWarning(sourceIndex.row()) + msg,
                               QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
 
-    saveUndoSnapshot(tr("Delete Section"));
-    if (!songItem->removeSongSection(orderIndex)) {
+    if (songItem->sectionCount() <= 1) {
         QMessageBox::information(this, tr("Cannot Delete"),
                                  tr("Cannot delete the only remaining section."));
         return;
     }
+    saveUndoSnapshot(tr("Delete Section"));
+    // The same as deleting any of its slides, which also takes care of the live one
+    m_presentationModel->removeSlide(sourceIndex.row());
 
     m_slideDelegate->invalidateCache();
     markDirty();
@@ -2032,48 +2139,27 @@ void ControlWindow::onSetSlideAutoAdvance()
     slide.setAutoAdvanceDuration(duration);
     presentation->updateSlide(flatIndex, slide);
     markDirty();
+}
 
-    // If this is the currently displayed slide, apply immediately
-    if (flatIndex == presentation->currentSlideIndex()) {
-        startAutoAdvanceForCurrentSlide();
-    }
+int ControlWindow::autoAdvanceDuration() const
+{
+    // The slide's own duration or else that of its item; 0 means off
+    Presentation* presentation = m_presentationModel->presentation();
+    PresentationItem* item = presentation ? presentation->currentItem() : nullptr;
+    return item ? item->effectiveAutoAdvanceDuration(presentation->currentSlideInItem()) : 0;
 }
 
 void ControlWindow::startAutoAdvanceForCurrentSlide()
 {
+    m_liveAutoAdvance = autoAdvanceDuration();
+
     // Don't start auto-advance if output is not actively displaying
-    if (!m_outputVisible || m_isBlackout || m_isWhiteout || m_isTextCleared || m_isBackgroundCleared) {
+    if (!m_outputVisible || m_isBlackout || m_isWhiteout || m_isTextCleared || m_isBackgroundCleared
+        || m_liveAutoAdvance <= 0) {
         m_autoAdvanceTimer->stop();
         return;
     }
-
-    Presentation* presentation = m_presentationModel->presentation();
-    if (!presentation || presentation->slideCount() == 0) {
-        m_autoAdvanceTimer->stop();
-        return;
-    }
-
-    int currentIndex = presentation->currentSlideIndex();
-    SlidePosition pos = presentation->positionForFlatIndex(currentIndex);
-    if (!pos.isValid()) {
-        m_autoAdvanceTimer->stop();
-        return;
-    }
-
-    // Get the effective auto-advance duration:
-    // 1. Per-slide override (from the Slide itself)
-    // 2. Item-level default (from the PresentationItem)
-    PresentationItem* item = presentation->itemAt(pos.itemIndex);
-    int duration = 0;
-    if (item) {
-        duration = item->effectiveAutoAdvanceDuration(pos.slideInItem);
-    }
-
-    if (duration > 0) {
-        m_autoAdvanceTimer->startCountdown(duration);
-    } else {
-        m_autoAdvanceTimer->stop();
-    }
+    m_autoAdvanceTimer->startCountdown(m_liveAutoAdvance);
 }
 
 void ControlWindow::broadcastAutoAdvanceState()
@@ -2136,17 +2222,7 @@ void ControlWindow::newPresentation()
 
     newPres->setSettingsManager(m_settingsManager);
     newPres->setThemeManager(m_themeManager);
-    m_itemListModel->setPresentation(newPres);
-    m_presentationModel->setPresentation(newPres);
-
-    // Reset filter to first item
-    m_slideFilterProxy->setFilterItemIndex(0);
-
-    m_undoManager->clear();
-    m_currentFilePath.clear();
-    markClean();
-    showEditingUI();
-    updateUI();
+    showLoadedPresentation(newPres, QString());
 }
 
 void ControlWindow::openPresentation()
@@ -2419,7 +2495,7 @@ void ControlWindow::onInsertScripture()
     // Set default style based on current presentation theme
     Presentation* presentation = m_presentationModel->presentation();
     if (presentation && presentation->slideCount() > 0) {
-        Slide currentSlide = presentation->currentSlide();
+        Slide currentSlide = presentation->slideAt(presentation->viewedSlideIndex());
         dialog.setDefaultStyle(
             currentSlide.backgroundColor(),
             currentSlide.textColor(),
@@ -2432,9 +2508,8 @@ void ControlWindow::onInsertScripture()
         return;
     }
 
-    // Calculate insertion position - after current item
-    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
-    int insertItemIndex = currentPos.isValid() ? currentPos.itemIndex + 1 : presentation->itemCount();
+    // Calculate insertion position - after the item being viewed
+    const int insertItemIndex = newItemIndex();
 
     switch (dialog.activeSource()) {
     case ScriptureInsertDialog::ScriptureSource::Local: {
@@ -2504,15 +2579,7 @@ void ControlWindow::onInsertScripture()
     }
     }
 
-    // Navigate to first slide of the new item
-    Presentation* updatedPres = m_presentationModel->presentation();
-    int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-    if (firstSlideIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-    }
-    broadcastCurrentSlide();
-    updateUI();
+    showItem(insertItemIndex);
 }
 
 void ControlWindow::onPurgeEsvCache()
@@ -2572,8 +2639,6 @@ void ControlWindow::onPurgeEsvCache()
     m_esvApiClient->resetCachedVerseCount();
     m_settingsManager->setEsvCachedVerseCount(0);
 
-    updateUI();
-    broadcastCurrentSlide();
     qDebug() << "Purged ESV cache: removed" << esvVerseCount << "cached verses from"
              << esvItemCount << "items";
 }
@@ -2585,7 +2650,7 @@ void ControlWindow::onInsertSong()
     // Set default style based on current presentation theme
     Presentation* presentation = m_presentationModel->presentation();
     if (presentation && presentation->slideCount() > 0) {
-        Slide currentSlide = presentation->currentSlide();
+        Slide currentSlide = presentation->slideAt(presentation->viewedSlideIndex());
         dialog.setDefaultStyle(
             currentSlide.backgroundColor(),
             currentSlide.textColor(),
@@ -2617,22 +2682,13 @@ void ControlWindow::onInsertSong()
         SlideStyle style = dialog.slideStyle();
         songItem->setItemStyle(style);
 
-        // Calculate insertion position - after current item
-        SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
-        int insertItemIndex = currentPos.isValid() ? currentPos.itemIndex + 1 : presentation->itemCount();
+        // Calculate insertion position - after the item being viewed
+        const int insertItemIndex = newItemIndex();
 
         // Insert the song item
         m_presentationModel->insertItem(insertItemIndex, songItem);
 
-        // Navigate to first slide of the new item (re-fetch presentation after insert)
-        Presentation* updatedPres = m_presentationModel->presentation();
-        int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-        if (firstSlideIndex >= 0) {
-            m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-            m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-        }
-        broadcastCurrentSlide();
-        updateUI();
+        showItem(insertItemIndex);
 
         qDebug() << "Inserted song item:" << songItem->displayName();
     }
@@ -2655,21 +2711,11 @@ void ControlWindow::onInsertSlideGroup()
 
     SlideGroupItem* groupItem = new SlideGroupItem(name, {blankSlide});
 
-    Presentation* presentation = m_presentationModel->presentation();
-    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
-    int insertItemIndex = currentPos.isValid() ? currentPos.itemIndex + 1 : presentation->itemCount();
+    const int insertItemIndex = newItemIndex();
 
     m_presentationModel->insertItem(insertItemIndex, groupItem);
 
-    // Navigate to first slide of the new item
-    Presentation* updatedPres = m_presentationModel->presentation();
-    int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-    if (firstSlideIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-    }
-    broadcastCurrentSlide();
-    updateUI();
+    showItem(insertItemIndex);
 
     qDebug() << "Inserted new slide group:" << name;
 }
@@ -2717,21 +2763,11 @@ void ControlWindow::onImportSlideImages()
 
     SlideGroupItem* groupItem = new SlideGroupItem(groupName, slides);
 
-    Presentation* presentation = m_presentationModel->presentation();
-    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
-    int insertItemIndex = currentPos.isValid() ? currentPos.itemIndex + 1 : presentation->itemCount();
+    const int insertItemIndex = newItemIndex();
 
     m_presentationModel->insertItem(insertItemIndex, groupItem);
 
-    // Navigate to first slide of the new item
-    Presentation* updatedPres = m_presentationModel->presentation();
-    int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-    if (firstSlideIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-    }
-    broadcastCurrentSlide();
-    updateUI();
+    showItem(insertItemIndex);
 
     qDebug() << "Imported" << slides.size() << "slide images as group:" << groupName;
 }
@@ -2907,21 +2943,11 @@ void ControlWindow::onImportPowerPoint()
 
     SlideGroupItem* groupItem = new SlideGroupItem(groupName, slides);
 
-    Presentation* presentation = m_presentationModel->presentation();
-    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
-    int insertItemIndex = currentPos.isValid() ? currentPos.itemIndex + 1 : presentation->itemCount();
+    const int insertItemIndex = newItemIndex();
 
     m_presentationModel->insertItem(insertItemIndex, groupItem);
 
-    // Navigate to first slide of the new item
-    Presentation* updatedPres = m_presentationModel->presentation();
-    int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-    if (firstSlideIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-    }
-    broadcastCurrentSlide();
-    updateUI();
+    showItem(insertItemIndex);
 
     qDebug() << "Imported" << slides.size() << "slides from PowerPoint:" << groupName;
 }
@@ -2960,13 +2986,7 @@ void ControlWindow::onAddSlideToGroup()
     groupItem->blockSignals(false);
     m_presentationModel->notifyGroupItemChanged();
 
-    // Navigate to the new slide
-    int newFlatIndex = presentation->flatIndexForPosition(pos.itemIndex, insertAt);
-    if (newFlatIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(newFlatIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(newFlatIndex);
-    }
-    broadcastCurrentSlide();
+    presentation->viewSlide(presentation->flatIndexForPosition(pos.itemIndex, insertAt));
     updateUI();
     markDirty();
 }
@@ -3000,13 +3020,7 @@ void ControlWindow::onDuplicateSlideInGroup()
     groupItem->blockSignals(false);
     m_presentationModel->notifyGroupItemChanged();
 
-    // Navigate to the duplicated slide
-    int newFlatIndex = presentation->flatIndexForPosition(pos.itemIndex, insertAt);
-    if (newFlatIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(newFlatIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(newFlatIndex);
-    }
-    broadcastCurrentSlide();
+    presentation->viewSlide(presentation->flatIndexForPosition(pos.itemIndex, insertAt));
     updateUI();
     markDirty();
 }
@@ -3016,7 +3030,7 @@ void ControlWindow::onUpdateLibraryGroup()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    PresentationItem* item = presentation->currentItem();
+    PresentationItem* item = presentation->itemAt(presentation->viewedItemIndex());
     auto* groupItem = qobject_cast<SlideGroupItem*>(item);
     if (!groupItem || groupItem->libraryGroupId() < 0) return;
 
@@ -3040,7 +3054,7 @@ void ControlWindow::autoSyncCurrentGroupToLibrary()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    PresentationItem* item = presentation->currentItem();
+    PresentationItem* item = presentation->itemAt(presentation->viewedItemIndex());
     auto* groupItem = qobject_cast<SlideGroupItem*>(item);
     if (!groupItem || groupItem->libraryGroupId() < 0) return;
 
@@ -3068,21 +3082,11 @@ void ControlWindow::onInsertSlideGroupFromLibrary(int groupId)
     SlideGroupItem* groupItem = new SlideGroupItem(group.name, group.slides);
     groupItem->setLibraryGroupId(groupId);
 
-    Presentation* presentation = m_presentationModel->presentation();
-    SlidePosition currentPos = presentation->positionForFlatIndex(presentation->currentSlideIndex());
-    int insertItemIndex = currentPos.isValid() ? currentPos.itemIndex + 1 : presentation->itemCount();
+    const int insertItemIndex = newItemIndex();
 
     m_presentationModel->insertItem(insertItemIndex, groupItem);
 
-    // Navigate to first slide of the new item
-    Presentation* updatedPres = m_presentationModel->presentation();
-    int firstSlideIndex = updatedPres->flatIndexForPosition(insertItemIndex, 0);
-    if (firstSlideIndex >= 0) {
-        m_slideGridView->setCurrentIndex(m_presentationModel->index(firstSlideIndex, 0));
-        m_presentationModel->setCurrentSlideIndex(firstSlideIndex);
-    }
-    broadcastCurrentSlide();
-    updateUI();
+    showItem(insertItemIndex);
 
     // Update lastUsed in library
     group.lastUsed = QDateTime::currentDateTime();
@@ -3097,7 +3101,7 @@ void ControlWindow::onSaveCurrentGroupToLibrary()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    PresentationItem* item = presentation->currentItem();
+    PresentationItem* item = presentation->itemAt(presentation->viewedItemIndex());
     if (!item) return;
 
     QList<Slide> slides = item->cachedSlides();
@@ -3142,7 +3146,6 @@ void ControlWindow::onApplyTheme()
                 presentation->updateSlide(i, slide);
             }
 
-            broadcastCurrentSlide();
             markDirty();
 
             qDebug() << "Applied theme" << theme.name() << "to all" << slideCount << "slides";
@@ -3157,10 +3160,6 @@ void ControlWindow::onApplyTheme()
                 theme.applyToSlide(slide);
                 slide.setHasExplicitBackground(true);
                 m_presentationModel->updateSlide(index, slide);
-
-                if (index == m_presentationModel->currentSlideIndex()) {
-                    broadcastCurrentSlide();
-                }
 
                 qDebug() << "Applied theme" << theme.name() << "to slide" << index;
             }
@@ -3214,12 +3213,6 @@ void ControlWindow::onApplyThemeToSlide()
             qDebug() << "Applied theme" << theme.name() << "to slide" << flatIndex;
         }
 
-        // Broadcast if this affects the current slide
-        int currentSlideIndex = m_presentationModel->currentSlideIndex();
-        SlidePosition currentPos = presentation->positionForFlatIndex(currentSlideIndex);
-        if (currentPos.itemIndex == pos.itemIndex) {
-            broadcastCurrentSlide();
-        }
 
         markDirty();
     }
@@ -3276,12 +3269,6 @@ void ControlWindow::onApplyThemeToGroup()
         QModelIndex endIdx = m_presentationModel->index(itemEnd, 0);
         emit m_presentationModel->dataChanged(startIdx, endIdx);
 
-        // Broadcast if current slide is in this item
-        int currentSlideIndex = m_presentationModel->currentSlideIndex();
-        SlidePosition currentPos = presentation->positionForFlatIndex(currentSlideIndex);
-        if (currentPos.itemIndex == pos.itemIndex) {
-            broadcastCurrentSlide();
-        }
 
         markDirty();
 
@@ -3388,12 +3375,6 @@ void ControlWindow::onCloneFormatToGroup()
     QModelIndex endIdx = m_presentationModel->index(itemEnd, 0);
     emit m_presentationModel->dataChanged(startIdx, endIdx);
 
-    // Broadcast if current slide is in this item
-    int currentSlideIndex = m_presentationModel->currentSlideIndex();
-    SlidePosition currentPos = presentation->positionForFlatIndex(currentSlideIndex);
-    if (currentPos.itemIndex == pos.itemIndex) {
-        broadcastCurrentSlide();
-    }
 
     markDirty();
 
@@ -3548,20 +3529,6 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
                  << "(" << item->slideCount() << "slides)";
     }
 
-    // Broadcast if the current slide was affected
-    int currentSlideIndex = m_presentationModel->currentSlideIndex();
-    if (!applyToGroup) {
-        if (currentSlideIndex == flatIndex) {
-            broadcastCurrentSlide();
-        }
-    } else {
-        SlidePosition pos = presentation->positionForFlatIndex(flatIndex);
-        SlidePosition currentPos = presentation->positionForFlatIndex(currentSlideIndex);
-        if (currentPos.itemIndex == pos.itemIndex) {
-            broadcastCurrentSlide();
-        }
-    }
-
     markDirty();
 }
 
@@ -3609,7 +3576,7 @@ void ControlWindow::setupShortcuts()
     new QShortcut(QKeySequence(Qt::Key_R), this, SLOT(clearBackground()));
 
     // Escape = Clear output
-    new QShortcut(QKeySequence(Qt::Key_Escape), this, SLOT(onClearOutput()));
+    new QShortcut(QKeySequence(Qt::Key_Escape), this, SLOT(clearScreen()));
 
     // O = Toggle output display visibility
     new QShortcut(QKeySequence(Qt::Key_O), this, SLOT(toggleOutputDisplay()));
@@ -3644,45 +3611,17 @@ void ControlWindow::setupShortcuts()
 
 void ControlWindow::gotoFirstSlide()
 {
-    if (!m_hasPresentation) return;
-    if (m_presentationModel->rowCount() == 0) {
-        return;
-    }
-
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->gotoSlide(0)) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    goLive(0);
 }
 
 void ControlWindow::gotoLastSlide()
 {
-    if (!m_hasPresentation) return;
-    int lastIndex = m_presentationModel->rowCount() - 1;
-    if (lastIndex < 0) {
-        return;
-    }
-
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->gotoSlide(lastIndex)) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    goLive(m_presentationModel->rowCount() - 1);
 }
 
 void ControlWindow::gotoSlide(int index)
 {
-    if (!m_hasPresentation) return;
-    if (index < 0 || index >= m_presentationModel->rowCount()) {
-        return;
-    }
-
-    Presentation* presentation = m_presentationModel->presentation();
-    if (presentation && presentation->gotoSlide(index)) {
-        updateUI();
-        broadcastCurrentSlide();
-    }
+    goLive(index);
 }
 
 void ControlWindow::promptGotoSlide()
@@ -3716,8 +3655,7 @@ Slide ControlWindow::liveSlide() const
         return Slide(QString(), QColor("#ffffff"), QColor("#000000"));
     }
 
-    Presentation* presentation = m_presentationModel->presentation();
-    Slide slide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
+    Slide slide = m_liveSlide;
 
     if (m_isTextCleared) {
         // Text can be in any of three places: plain, rich (red-letter
@@ -3753,7 +3691,7 @@ void ControlWindow::toggleScreenOverride(bool& override)
 
     // Pressed again: restore the slide (this also resets the flags and buttons)
     if (override) {
-        broadcastCurrentSlide();
+        showLive();
         return;
     }
 
@@ -3786,14 +3724,13 @@ void ControlWindow::toggleScreenOverride(bool& override)
     // Auto-advance would bring the slide back by itself
     m_autoAdvanceTimer->stop();
 
-    const QJsonObject message = liveOutputMessage();
-    m_ipcServer->sendToClientType("output", message);
-    m_ipcServer->sendToClientType("ndi", message);
+    sendToOutputs(liveOutputMessage());
 
     // A blackout also blanks the confidence monitor; the others don't
     if (wasBlackout && hasSlides) {
         updateLivePreview();
-        m_ipcServer->sendToClientType("confidence", confidenceMessageForCurrentSlide());
+        m_lastConfidenceMessage = {};
+        sendToConfidence();
     }
 
     m_livePreviewPanel->setOutputSlide(liveSlide());
@@ -3802,6 +3739,16 @@ void ControlWindow::toggleScreenOverride(bool& override)
 void ControlWindow::blackScreen()
 {
     toggleScreenOverride(m_isBlackout);
+}
+
+void ControlWindow::clearScreen()
+{
+    // Escape is pressed in a hurry, maybe twice, so it only ever turns the
+    // screen black and never brings the slide back
+    if (!m_hasPresentation)
+        onClearOutput();
+    else if (!m_isBlackout)
+        blackScreen();
 }
 
 void ControlWindow::whiteScreen()
@@ -3896,6 +3843,8 @@ void ControlWindow::showKeyboardShortcuts()
 <h2>Keyboard Shortcuts</h2>
 
 <h3>Navigation</h3>
+<p>These change what is on screen, whatever you are looking at. Clicking a slide does too.
+Clicking the playlist, right-clicking a slide, adding and editing don't.</p>
 <table>
 <tr><td><b>Right Arrow / Page Down / Space</b></td><td>Next slide</td></tr>
 <tr><td><b>Left Arrow / Page Up</b></td><td>Previous slide</td></tr>
@@ -3911,7 +3860,7 @@ void ControlWindow::showKeyboardShortcuts()
 <tr><td><b>W</b></td><td>Toggle white screen</td></tr>
 <tr><td><b>T</b></td><td>Clear text (keep background)</td></tr>
 <tr><td><b>R</b></td><td>Clear background (keep text)</td></tr>
-<tr><td><b>Escape</b></td><td>Clear output</td></tr>
+<tr><td><b>Escape</b></td><td>Black screen (pressing it again keeps it black)</td></tr>
 <tr><td><b>O</b></td><td>Toggle output display</td></tr>
 <tr><td><b>F</b></td><td>Toggle output fullscreen</td></tr>
 <tr><td><b>C</b></td><td>Toggle confidence monitor</td></tr>
@@ -3921,7 +3870,7 @@ void ControlWindow::showKeyboardShortcuts()
 <h3>Slide Management</h3>
 <table>
 <tr><td><b>Ctrl+Shift+N</b></td><td>New slide</td></tr>
-<tr><td><b>Ctrl+E</b></td><td>Edit current slide</td></tr>
+<tr><td><b>Ctrl+E</b></td><td>Edit selected slide</td></tr>
 <tr><td><b>Delete</b></td><td>Delete selected slide</td></tr>
 <tr><td><b>Ctrl+Up</b></td><td>Move slide up</td></tr>
 <tr><td><b>Ctrl+Down</b></td><td>Move slide down</td></tr>
@@ -3970,13 +3919,13 @@ void ControlWindow::startMainTour()
     steps.append({
         m_slideListView,
         tr("Playlist"),
-        tr("Items you add — songs, scripture passages, and slide groups — appear in this list. Click an item to view its slides in the grid.")
+        tr("Items you add — songs, scripture passages, and slide groups — appear in this list. Click an item to view its slides in the grid. This doesn't change what is on screen, so you can look ahead and prepare at any time.")
     });
 
     steps.append({
         m_slideGridView,
         tr("Slide Grid"),
-        tr("Individual slides for the selected item appear here as thumbnails. Click any slide to send it live to your output display instantly.")
+        tr("Individual slides for the selected item appear here as thumbnails. Click any slide to send it live to your output display instantly. To edit a slide without showing it, right-click it.")
     });
 
     steps.append({
@@ -4080,7 +4029,7 @@ void ControlWindow::onRemoteNavigation(const QString& action)
     } else if (action == "last") {
         gotoLastSlide();
     } else if (action == "clear") {
-        onClearOutput();
+        clearScreen();
     } else if (action == "black") {
         blackScreen();
     } else if (action == "white") {
@@ -4133,6 +4082,17 @@ void ControlWindow::updateRemoteServer()
 
 bool ControlWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    // Clickers send Page Up and Page Down. A dialog takes all keys, so without
+    // this the clicker would be dead while someone edits a slide.
+    if (event->type() == QEvent::KeyPress && m_hasPresentation && QApplication::activeModalWidget()) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (key->modifiers() == Qt::NoModifier
+            && (key->key() == Qt::Key_PageDown || key->key() == Qt::Key_PageUp)) {
+            key->key() == Qt::Key_PageDown ? onNextSlide() : onPrevSlide();
+            return true;
+        }
+    }
+
     // Handle click on remote status label to show QR code
     if (watched == m_remoteStatusLabel && event->type() == QEvent::MouseButtonRelease) {
         QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(event);

@@ -4,6 +4,45 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Preparing Without Going Live
+
+### Summary
+Selecting a slide and showing it used to be the same thing, so adding a song, looking ahead or undoing something changed the screen in the middle of a service. Now only a deliberate action does. Design: `docs/superpowers/specs/2026-12-30-prepare-without-going-live-design.md`.
+
+### Work Completed
+- **Goes live**: clicking a slide, the slide keys, the phone remote, auto-advance. Nothing else.
+- **Leaves the screen alone**: clicking the playlist, right-clicking, adding, moving, deleting or restyling other slides, undo, redo. None of these end a blackout any more, either.
+- The live slide and its item have a red LIVE marker. "Back to live" appears while looking at another item.
+- New items go after the item being viewed. "Add Slide" used to add at the end.
+- Deleting the live slide turns the screen black, after a warning. Next shows the slide that took its place.
+- Escape is a blackout that shows on the button. Page Up/Down work while a dialog is open.
+- Song usage (CCLI) is only recorded for songs that went live.
+- The "+" button above the grid was blank; it has an icon now.
+
+### Technical Decisions
+- **Bookmarks instead of index arithmetic** (`SlideBookmark`). Each command used to adjust the live slide's number itself, and some got it wrong. Now the slide is found again by comparing the item's slides before and after.
+- **One refresh after any change** (`refreshLive()`) replaces about 30 calls that sent the current slide. It compares with what the audience sees and usually sends nothing.
+- **An inherited background stays as it was** when an earlier slide is restyled, until the live slide is shown again.
+- If the live song is deleted from the library, its slide stays on screen; there would only be an error message to show.
+
+### Testing
+- New `PrepareTest`: 19 preparing actions, each with a slide live and in a blackout, and every message the output receives. All but one failed before the change.
+- Real app on Linux with a second screen. This found two bugs that the tests had missed: the first item was selected after opening a file, and the LIVE marker was out of sight for long song names. Both have tests now.
+
+### Issues/Blockers
+- **Release notes**: clicking a song in the playlist no longer shows its title slide. Click the slide.
+- Not tested on Windows or Mac, or with a real clicker. New texts are not translated.
+- System file dialogs take all keys, so a clicker doesn't work while one is open.
+- After undoing the deletion of the live slide, the screen stays black, and Next shows the following slide rather than the restored one.
+
+### Next Steps
+- Saved services: songs by local ID, scripture translation, video paths.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Phone Remote Requires a PIN
 
 ### Summary

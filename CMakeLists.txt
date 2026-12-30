@@ -109,6 +109,8 @@ add_library(ClarityCore STATIC
     src/Core/AutoAdvanceTimer.cpp
     src/Core/SlideGroupLibrary.h
     src/Core/SlideGroupLibrary.cpp
+    src/Core/SlideBookmark.h
+    src/Core/SlideBookmark.cpp
     src/Core/UndoManager.h
     src/Core/UndoManager.cpp
     src/Core/EsvApiClient.h
@@ -175,6 +177,8 @@ set(CLARITY_CONTROL_SOURCES
     src/Control/ThemeEditorDialog.cpp
     src/Control/ThemeSelectorDialog.h
     src/Control/ThemeSelectorDialog.cpp
+    src/Control/PlaylistDelegate.h
+    src/Control/PlaylistDelegate.cpp
     src/Control/SlideGridDelegate.h
     src/Control/SlideGridDelegate.cpp
     src/Control/SlideGridView.h

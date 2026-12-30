@@ -20,7 +20,6 @@ namespace Clarity {
 Presentation::Presentation(QObject* parent)
     : QObject(parent)
     , m_title("Untitled")
-    , m_currentSlideIndex(0)
     , m_cachedTotalSlides(0)
     , m_flatIndexValid(false)
 {
@@ -29,7 +28,6 @@ Presentation::Presentation(QObject* parent)
 Presentation::Presentation(const QString& title, QObject* parent)
     : QObject(parent)
     , m_title(title)
-    , m_currentSlideIndex(0)
     , m_cachedTotalSlides(0)
     , m_flatIndexValid(false)
 {
@@ -87,19 +85,6 @@ void Presentation::insertItem(int index, PresentationItem* item)
     m_items.insert(index, item);
     m_flatIndexValid = false;
 
-    // Adjust current slide index if needed
-    int insertedSlides = item->slideCount();
-    if (insertedSlides > 0) {
-        rebuildFlatIndex();
-        int insertFlatIndex = (index < m_itemStartIndices.count())
-            ? m_itemStartIndices[index] - insertedSlides
-            : m_cachedTotalSlides - insertedSlides;
-
-        if (m_currentSlideIndex >= insertFlatIndex) {
-            m_currentSlideIndex += insertedSlides;
-        }
-    }
-
     emit itemAdded(index);
     emit itemsChanged();
     emit slidesChanged();
@@ -111,33 +96,15 @@ void Presentation::removeItem(int index)
     if (index < 0 || index >= m_items.count()) return;
 
     PresentationItem* item = m_items.at(index);
-    int removedSlides = item->slideCount();
-
-    // Calculate flat index of removed item's first slide
-    rebuildFlatIndex();
-    int removedFlatIndex = (index < m_itemStartIndices.count())
-        ? m_itemStartIndices[index] : 0;
+    updateBookmarks();
+    const int firstSlide = m_itemStartIndices[index];
+    const bool wasCurrent = m_current.item == item;
+    const bool wasViewed = m_viewed.item == item;
 
     m_items.removeAt(index);
     m_flatIndexValid = false;
-
-    // Adjust current slide index
-    if (removedSlides > 0) {
-        if (m_currentSlideIndex >= removedFlatIndex + removedSlides) {
-            // Current slide was after removed slides
-            m_currentSlideIndex -= removedSlides;
-        } else if (m_currentSlideIndex >= removedFlatIndex) {
-            // Current slide was within removed slides
-            m_currentSlideIndex = removedFlatIndex;
-            // Clamp to valid range
-            rebuildFlatIndex();
-            if (m_currentSlideIndex >= m_cachedTotalSlides && m_cachedTotalSlides > 0) {
-                m_currentSlideIndex = m_cachedTotalSlides - 1;
-            } else if (m_cachedTotalSlides == 0) {
-                m_currentSlideIndex = 0;
-            }
-        }
-    }
+    // Before the item is deleted: the bookmarks still point to it
+    slidesRemoved(firstSlide, wasCurrent, wasViewed);
 
     delete item;
 
@@ -155,27 +122,32 @@ void Presentation::moveItem(int from, int to)
         return;
     }
 
-    // Save current slide position info before move
-    SlidePosition currentPos = positionForFlatIndex(m_currentSlideIndex);
-
     m_items.move(from, to);
     m_flatIndexValid = false;
 
-    // Update current slide index to follow the same slide
-    if (currentPos.isValid()) {
-        // Adjust item index if it was affected by the move
-        int newItemIndex = currentPos.itemIndex;
-        if (currentPos.itemIndex == from) {
-            newItemIndex = to;
-        } else if (from < currentPos.itemIndex && to >= currentPos.itemIndex) {
-            newItemIndex--;
-        } else if (from > currentPos.itemIndex && to <= currentPos.itemIndex) {
-            newItemIndex++;
-        }
-        m_currentSlideIndex = flatIndexForPosition(newItemIndex, currentPos.slideInItem);
-    }
-
     emit itemMoved(from, to);
+    emit itemsChanged();
+    emit slidesChanged();
+    emit presentationModified();
+}
+
+void Presentation::replaceItem(int index, PresentationItem* item)
+{
+    if (!item || index < 0 || index >= m_items.count()) return;
+
+    updateBookmarks();
+    PresentationItem* old = m_items.at(index);
+    item->setParent(this);
+    item->setUuid(old->uuid());
+    connectItemSignals(item);
+    m_items[index] = item;
+    m_flatIndexValid = false;
+    for (SlideBookmark* bookmark : {&m_current, &m_viewed}) {
+        if (bookmark->item == old)
+            bookmark->item = item;   // updateBookmarks() finds the slide in it
+    }
+    delete old;
+
     emit itemsChanged();
     emit slidesChanged();
     emit presentationModified();
@@ -187,7 +159,9 @@ void Presentation::clearItems()
 
     qDeleteAll(m_items);
     m_items.clear();
-    m_currentSlideIndex = 0;
+    m_current = {};
+    m_viewed = {};
+    m_currentRemoved = true;
     m_flatIndexValid = false;
     m_itemStartIndices.clear();
     m_cachedTotalSlides = 0;
@@ -213,6 +187,138 @@ void Presentation::rebuildFlatIndex() const
     }
     m_cachedTotalSlides = flatIndex;
     m_flatIndexValid = true;
+}
+
+// === Bookmarks ===
+
+void Presentation::updateBookmarks() const
+{
+    rebuildFlatIndex();
+
+    for (SlideBookmark* bookmark : {&m_current, &m_viewed}) {
+        if (!bookmark->item) continue;
+        const QList<Slide> slides = bookmark->item->cachedSlides();
+        if (slides.constData() == bookmark->slides.constData())
+            continue;   // the very same list, so nothing changed
+
+        const int slide = followSlide(bookmark->slides, slides, bookmark->slideInItem);
+        if (slide < 0 && bookmark == &m_current && !bookmark->slides.isEmpty())
+            m_currentRemoved = true;
+        // Without a successor, stay at the same place in the item
+        bookmark->slideInItem = slide >= 0 ? slide
+            : qBound(0, bookmark->slideInItem, qMax(0, int(slides.count()) - 1));
+        bookmark->slides = slides;
+    }
+}
+
+SlideBookmark Presentation::bookmarkAt(int flatIndex) const
+{
+    SlideBookmark bookmark;
+    const SlidePosition position = positionForFlatIndex(flatIndex);
+    if (position.isValid()) {
+        bookmark.item = m_items.at(position.itemIndex);
+        bookmark.slideInItem = position.slideInItem;
+        bookmark.slides = bookmark.item->cachedSlides();
+    } else {
+        bookmark.copyrightSlide = flatIndex == m_cachedTotalSlides && hasCopyrightSlide();
+    }
+    return bookmark;
+}
+
+int Presentation::flatIndexOf(const SlideBookmark& bookmark) const
+{
+    if (bookmark.item) {
+        const int item = m_items.indexOf(bookmark.item);
+        if (item >= 0 && bookmark.item->slideCount() > 0)
+            return m_itemStartIndices[item] + bookmark.slideInItem;
+    }
+    if (bookmark.copyrightSlide && hasCopyrightSlide())
+        return m_cachedTotalSlides;
+    return -1;
+}
+
+void Presentation::slidesRemoved(int firstFlatIndex, bool currentAffected, bool viewedAffected)
+{
+    // Move to whatever took the place of the removed slides
+    rebuildFlatIndex();
+    const int last = totalSlideCount() - 1;
+    if (currentAffected) {
+        m_current = bookmarkAt(qMin(firstFlatIndex, last));
+        m_currentRemoved = true;
+    }
+    if (viewedAffected) {
+        PresentationItem* const item = m_viewed.item;
+        m_viewed = bookmarkAt(qMin(firstFlatIndex, last));
+        // The last slide of a song: stay in the song, don't jump to the next one
+        if (m_viewed.item != item && m_items.contains(item))
+            m_viewed = bookmarkAt(firstFlatIndex - 1);
+    }
+}
+
+int Presentation::currentSlideIndex() const
+{
+    updateBookmarks();
+    return qMax(0, flatIndexOf(m_current));
+}
+
+bool Presentation::currentSlideRemoved() const
+{
+    updateBookmarks();
+    return m_currentRemoved || flatIndexOf(m_current) < 0;
+}
+
+void Presentation::viewSlide(int flatIndex)
+{
+    updateBookmarks();
+    m_viewed = bookmarkAt(flatIndex);
+}
+
+void Presentation::viewItem(int itemIndex)
+{
+    PresentationItem* item = itemAt(itemIndex);
+    if (!item) return;
+    // Not through a slide number: an item can have no slides
+    m_viewed = {};
+    m_viewed.item = item;
+    m_viewed.slides = item->cachedSlides();
+}
+
+int Presentation::viewedSlideIndex() const
+{
+    updateBookmarks();
+    return flatIndexOf(m_viewed);
+}
+
+int Presentation::viewedItemIndex() const
+{
+    return m_viewed.item ? m_items.indexOf(m_viewed.item) : -1;
+}
+
+void Presentation::followSlidesOf(const Presentation& previous)
+{
+    previous.updateBookmarks();
+    rebuildFlatIndex();
+    m_currentRemoved = previous.m_currentRemoved;
+
+    // Items keep their UUID when saved in an undo step
+    const auto follow = [&](const SlideBookmark& old, SlideBookmark& bookmark) {
+        bookmark = old;
+        bookmark.item = nullptr;
+        if (!old.item) return true;
+        for (PresentationItem* item : std::as_const(m_items)) {
+            if (item->uuid() == old.item->uuid()) {
+                bookmark.item = item;   // updateBookmarks() finds the slide in it
+                return true;
+            }
+        }
+        // The item is gone: take what is in its place now
+        const int start = previous.flatIndexForPosition(previous.m_items.indexOf(old.item), 0);
+        bookmark = bookmarkAt(qBound(0, start, qMax(0, totalSlideCount() - 1)));
+        return false;
+    };
+    if (!follow(previous.m_current, m_current))
+        m_currentRemoved = true;
+    follow(previous.m_viewed, m_viewed);
 }
 
 int Presentation::totalSlideCount() const
@@ -353,59 +459,32 @@ int Presentation::flatIndexForPosition(int itemIndex, int slideInItem) const
 
 void Presentation::setCurrentSlideIndex(int index)
 {
-    int total = totalSlideCount();
-    if (index >= 0 && index < total) {
-        if (m_currentSlideIndex != index) {
-            m_currentSlideIndex = index;
-            emit currentSlideChanged(index);
-        }
-    }
-}
-
-bool Presentation::nextSlide()
-{
-    int total = totalSlideCount();
-    if (m_currentSlideIndex < total - 1) {
-        m_currentSlideIndex++;
-        emit currentSlideChanged(m_currentSlideIndex);
-        return true;
-    }
-    return false;
-}
-
-bool Presentation::prevSlide()
-{
-    if (m_currentSlideIndex > 0) {
-        m_currentSlideIndex--;
-        emit currentSlideChanged(m_currentSlideIndex);
-        return true;
-    }
-    return false;
+    gotoSlide(index);
 }
 
 bool Presentation::gotoSlide(int index)
 {
-    int total = totalSlideCount();
-    if (index >= 0 && index < total) {
-        if (m_currentSlideIndex != index) {
-            m_currentSlideIndex = index;
-            emit currentSlideChanged(m_currentSlideIndex);
-        }
-        return true;
-    }
-    return false;
+    if (index < 0 || index >= totalSlideCount())
+        return false;
+
+    const bool changed = currentSlideRemoved() || index != currentSlideIndex();
+    m_current = bookmarkAt(index);
+    m_currentRemoved = false;
+    if (changed)
+        emit currentSlideChanged(index);
+    return true;
 }
 
 Slide Presentation::currentSlide() const
 {
-    return slideAt(m_currentSlideIndex);
+    return slideAt(currentSlideIndex());
 }
 
 // === Current item info ===
 
 PresentationItem* Presentation::currentItem() const
 {
-    SlidePosition pos = positionForFlatIndex(m_currentSlideIndex);
+    SlidePosition pos = positionForFlatIndex(currentSlideIndex());
     if (pos.isValid() && pos.itemIndex < m_items.count()) {
         return m_items.at(pos.itemIndex);
     }
@@ -414,7 +493,7 @@ PresentationItem* Presentation::currentItem() const
 
 int Presentation::currentSlideInItem() const
 {
-    SlidePosition pos = positionForFlatIndex(m_currentSlideIndex);
+    SlidePosition pos = positionForFlatIndex(currentSlideIndex());
     return pos.isValid() ? pos.slideInItem : -1;
 }
 
@@ -504,21 +583,19 @@ void Presentation::removeSlide(int flatIndex)
             // Last slide in group - remove the whole item
             removeItem(pos.itemIndex);
         } else {
+            updateBookmarks();
+            // Decided here: with an identical slide next to it, comparing the
+            // slides afterwards couldn't tell which of the two was deleted
+            const bool wasCurrent = flatIndexOf(m_current) == flatIndex;
+            const bool wasViewed = flatIndexOf(m_viewed) == flatIndex;
             // Block signals to prevent itemChanged() from triggering a nested
             // model reset while PresentationModel::removeSlide has beginRemoveRows active
             groupItem->blockSignals(true);
             groupItem->removeSlide(pos.slideInItem);
             groupItem->blockSignals(false);
             m_flatIndexValid = false;
-            // Adjust current index if needed
-            if (m_currentSlideIndex > flatIndex) {
-                m_currentSlideIndex--;
-            } else if (m_currentSlideIndex == flatIndex) {
-                rebuildFlatIndex();
-                if (m_currentSlideIndex >= m_cachedTotalSlides && m_cachedTotalSlides > 0) {
-                    m_currentSlideIndex = m_cachedTotalSlides - 1;
-                }
-            }
+            updateBookmarks();
+            slidesRemoved(flatIndex, wasCurrent, wasViewed);
             emit slidesChanged();
             emit presentationModified();
         }
@@ -530,6 +607,14 @@ void Presentation::removeSlide(int flatIndex)
         while (first > 0 && slides[first - 1].groupIndex() == section)
             --first;
 
+        updateBookmarks();
+        const auto inSection = [&](const SlideBookmark& bookmark) {
+            return bookmark.item == item
+                && slides[bookmark.slideInItem].groupIndex() == section;
+        };
+        const bool wasCurrent = inSection(m_current);
+        const bool wasViewed = inSection(m_viewed);
+
         // Signals are blocked for the same reason as above
         songItem->blockSignals(true);
         const bool removed = songItem->removeSlide(pos.slideInItem);
@@ -539,15 +624,9 @@ void Presentation::removeSlide(int flatIndex)
             return;
         }
 
-        // Keep the current slide where it is
-        const int firstRemoved = flatIndex - pos.slideInItem + first;
-        const int removedCount = slides.count() - songItem->slideCount();
         m_flatIndexValid = false;
-        rebuildFlatIndex();
-        if (m_currentSlideIndex >= firstRemoved + removedCount)
-            m_currentSlideIndex -= removedCount;
-        else if (m_currentSlideIndex >= firstRemoved)
-            m_currentSlideIndex = qBound(0, firstRemoved, m_cachedTotalSlides - 1);
+        updateBookmarks();
+        slidesRemoved(flatIndex - pos.slideInItem + first, wasCurrent, wasViewed);
         emit slidesChanged();
         emit presentationModified();
     } else {
@@ -573,15 +652,6 @@ void Presentation::moveSlide(int fromIndex, int toIndex)
             // Move within the same SlideGroupItem
             groupItem->moveSlide(fromPos.slideInItem, toPos.slideInItem);
             m_flatIndexValid = false;
-
-            // Update current index if needed
-            if (m_currentSlideIndex == fromIndex) {
-                m_currentSlideIndex = toIndex;
-            } else if (fromIndex < m_currentSlideIndex && toIndex >= m_currentSlideIndex) {
-                m_currentSlideIndex--;
-            } else if (fromIndex > m_currentSlideIndex && toIndex <= m_currentSlideIndex) {
-                m_currentSlideIndex++;
-            }
 
             emit slidesChanged();
             emit presentationModified();
@@ -739,7 +809,7 @@ QJsonObject Presentation::toJson() const
     QJsonObject json;
     json["version"] = "2.0";
     json["title"] = m_title;
-    json["currentSlideIndex"] = m_currentSlideIndex;
+    json["currentSlideIndex"] = currentSlideIndex();
     json["createdDate"] = QDateTime::currentDateTime().toString(Qt::ISODate);
     json["modifiedDate"] = QDateTime::currentDateTime().toString(Qt::ISODate);
 
@@ -762,7 +832,6 @@ Presentation* Presentation::fromJson(const QJsonObject& json,
 
     QString version = json["version"].toString("1.0");
     presentation->m_title = json["title"].toString("Untitled");
-    presentation->m_currentSlideIndex = json["currentSlideIndex"].toInt(0);
 
     if (version == "1.0") {
         // v1.0 migration: wrap all slides in a single SlideGroupItem
@@ -815,11 +884,10 @@ Presentation* Presentation::fromJson(const QJsonObject& json,
         }
     }
 
-    // Validate current index
-    presentation->rebuildFlatIndex();
-    if (presentation->m_currentSlideIndex >= presentation->m_cachedTotalSlides) {
-        presentation->m_currentSlideIndex = 0;
-    }
+    // Out of range (or missing) means the first slide
+    if (!presentation->gotoSlide(json["currentSlideIndex"].toInt(0)))
+        presentation->gotoSlide(0);
+    presentation->m_viewed = presentation->m_current;
 
     return presentation;
 }

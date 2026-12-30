@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SlideGridDelegate.h"
+#include "PlaylistDelegate.h"
 #include "Core/PresentationModel.h"
 #include "Core/SlidePreviewRenderer.h"
 #include <QPainter>
@@ -154,21 +155,20 @@ void SlideGridDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
 
     painter->setRenderHint(QPainter::Antialiasing, true);
 
+    // The live slide and the selected slide can be two different ones or the
+    // same, so the selection is a ring around the thumbnail that leaves room
+    // for the red border of the live slide inside it.
+    if (isSelected) {
+        painter->setPen(QPen(QColor("#0078d4"), 3));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(thumbnailRect.adjusted(-2, -2, 2, 2), kCornerRadius + 2, kCornerRadius + 2);
+    }
     if (isCurrentSlide) {
-        // "Live" indicator: green rounded border
-        QPen pen(QColor("#22c55e"));
-        pen.setWidth(3);
-        painter->setPen(pen);
+        painter->setPen(QPen(LIVE_COLOR, 3));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(thumbnailRect.adjusted(1, 1, -1, -1), kCornerRadius - 1, kCornerRadius - 1);
-    } else if (isSelected) {
-        // Selection highlight: accent rounded border
-        QPen pen(QColor("#0078d4"));
-        pen.setWidth(3);
-        painter->setPen(pen);
-        painter->setBrush(Qt::NoBrush);
-        painter->drawRoundedRect(thumbnailRect.adjusted(1, 1, -1, -1), kCornerRadius - 1, kCornerRadius - 1);
-    } else {
+        drawLiveBadge(painter, thumbnailRect, qBound(16, thumbnailRect.height() / 6, 28));
+    } else if (!isSelected) {
         // Hairline outline keeps light slides from bleeding into the canvas
         painter->setPen(QPen(option.palette.color(QPalette::Mid)));
         painter->setBrush(Qt::NoBrush);

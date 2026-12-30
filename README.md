@@ -223,7 +223,11 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
    - If that screen is unplugged, the output hides and comes back when the screen does
    - Automatically connects via IPC
 
-4. **Present**: Use keyboard shortcuts or click slides to navigate
+4. **Present**: Click a slide or use the keyboard to put it on screen
+   - Everything else is preparation and leaves the screen alone: clicking the playlist, adding, moving, undo, and editing other slides
+   - Right-click a slide to edit it without showing it
+   - The slide on screen is marked LIVE; "Back to live" returns to it
+   - Changes to the live slide itself show at once
    - Press F1 for keyboard shortcuts reference
 
 5. **Save/Load**: Use File menu to save and load presentations (.cly files)

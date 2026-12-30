@@ -25,6 +25,7 @@
 #include "Core/UpdateChecker.h"
 #include "Core/RecoveryStore.h"
 #include "ProcessManager.h"
+#include "PlaylistDelegate.h"
 #include "SlideGridDelegate.h"
 #include "SlideGridView.h"
 #include "LivePreviewPanel.h"
@@ -120,9 +121,11 @@ private slots:
     void gotoLastSlide();
     void gotoSlide(int index);
     void promptGotoSlide();
+    void backToLive();
 
     // Display control shortcuts
     void blackScreen();
+    void clearScreen();
     void whiteScreen();
     void clearText();
     void clearBackground();
@@ -188,10 +191,25 @@ private:
     void addSlideWithTemplate(SlideTemplate tmpl); ///< Open editor pre-loaded with template, then insert
     void initializeBibleDatabase();
     void updateUI();
-    void broadcastCurrentSlide();
+
+    // What is on screen. The first two are the only ways to change it.
+    void goLive(int index);                ///< Show this slide, because the operator asked for it
+    void refreshLive();                    ///< After any change: update the displays if it concerns the live slide
+    void showLive();                       ///< Send the current slide everywhere and end any blackout
+    void rememberLiveSlide();
+    void sendToOutputs(const QJsonObject& message);
+    void sendToConfidence();               ///< Only if something changed
+    QJsonObject appearance(const Slide& slide) const;   ///< What can be seen of it, for comparison
+    int autoAdvanceDuration() const;       ///< Of the live slide, in seconds
+
+    // What the operator is looking at
+    void showItem(int itemIndex);          ///< In the grid, not on screen
+    int newItemIndex() const;              ///< Where to insert
+
     void sendCurrentStateTo(const QString& clientType);
     void updateLivePreview();
     bool explainAutomaticSlide(int flatIndex);   ///< True (and tells the user) if it can't be changed
+    QString liveWarning(int flatIndex) const;    ///< Empty unless deleting this removes the live slide
     QString deleteQuestion(int flatIndex) const; ///< Names exactly what deleting this slide removes
     Slide liveSlide() const;               ///< What the audience should see now, unless blacked out
     QJsonObject liveOutputMessage() const; ///< liveSlide(), to be shown without a transition
@@ -232,10 +250,12 @@ private:
     QWidget* m_editingWidget;                ///< Editing UI container (page 1)
     QListView* m_slideListView;              ///< Left panel list view (playlist)
     SlideGridView* m_slideGridView;           ///< Center grid view for slide thumbnails
+    PlaylistDelegate* m_playlistDelegate;    ///< Marks the live item
     SlideGridDelegate* m_slideDelegate;      ///< Custom delegate for grid rendering
     LivePreviewPanel* m_livePreviewPanel;    ///< Right panel live preview
     MediaDrawer* m_mediaDrawer;              ///< Bottom media library drawer
     QPushButton* m_addSlideToGroupBtn;       ///< '+' button for adding slides to a group
+    QPushButton* m_backToLiveButton;         ///< Shown while looking at another item
     QSplitter* m_mainSplitter;               ///< Vertical splitter for content + drawer
     QAction* m_toggleMediaDrawerAction;      ///< View menu toggle action
     QPushButton* m_addSlideButton;
@@ -284,6 +304,16 @@ private:
     RecoveryStore m_recoveryStore;       ///< On-disk copy of unsaved work
     QTimer* m_autosaveTimer;             ///< Runs only while there is unsaved work
     QString m_unusableBiblePath;         ///< Personal bible.db that couldn't be opened, if any
+
+    // The live slide as the audience sees it. Not looked up again each time:
+    // the presentation may be ahead of the screen (see refreshLive()).
+    Slide m_liveSlide;                    ///< Including an inherited background
+    QJsonObject m_liveSource;             ///< The slide itself when it was last shown
+    QJsonObject m_lastAppearance;         ///< Last sent to the output
+    QJsonObject m_lastConfidenceMessage;
+    int m_liveAutoAdvance = 0;            ///< Duration the countdown was started with
+    QTimer* m_refreshTimer = nullptr;     ///< Runs refreshLive() once after a change
+    bool m_updatingUI = false;            ///< updateUI() is moving the selection, not the operator
 
     // Display state tracking for toggle shortcuts
     bool m_isBlackout = false;
