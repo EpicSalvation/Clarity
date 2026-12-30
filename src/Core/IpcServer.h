@@ -22,6 +22,8 @@ class IpcServer : public QObject {
     Q_OBJECT
 
 public:
+    static const QString SERVER_NAME;   ///< Also used by SingleInstance
+
     explicit IpcServer(QObject* parent = nullptr);
     ~IpcServer();
 
@@ -75,8 +77,6 @@ private:
     QMap<QLocalSocket*, QString> m_clients; // Maps socket to client type
     QMap<QLocalSocket*, QByteArray> m_receiveBuffers; // Buffered data per client
     QSet<QLocalSocket*> m_closingClients; // Said they are about to exit
-
-    static const QString SERVER_NAME;
 
     // Slide messages can embed base64 image data, so allow large messages,
     // but still bound memory against a misbehaving client.

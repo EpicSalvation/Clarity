@@ -56,6 +56,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 
 #### Song Library
 - **Song management** with title, author, copyright, CCLI number
+- **Sample songs** (public domain hymns) in a new library, to try things out
 - **Multiple import formats**: OpenLyrics XML, SongSelect TXT, SongSelect USR
 - **Batch import** with duplicate detection by CCLI number
 - **Drag & drop** import support
@@ -232,6 +233,7 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
 
 5. **Save/Load**: Use File menu to save and load presentations (.cly files)
    - A saved presentation contains its songs, scripture and images, so it can be opened on another computer
+   - Double-click a `.cly` file to open it (set up by the Windows installer). If Clarity is already running, it opens there
    - Videos are too large for that: keep them in the same folder as the presentation and copy both
 
 ## Project Structure

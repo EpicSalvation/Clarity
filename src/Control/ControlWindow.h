@@ -68,6 +68,15 @@ public slots:
      */
     void runStartupChecks();
 
+    /**
+     * @brief Come to the front and open a presentation that was double-clicked
+     *
+     * Asks first if that would replace what is on screen, and waits while a
+     * dialog is open.
+     * @param filePath Empty to only come to the front
+     */
+    void openFromOutside(const QString& filePath);
+
 protected:
     void closeEvent(QCloseEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -242,6 +251,7 @@ private:
     void showStartupScreen();
     void showEditingUI();
     void openFile(const QString& filePath);
+    void openWaitingFile();   ///< Second half of openFromOutside()
     void closePresentation();
     void updateMenuStates();
 
@@ -289,6 +299,7 @@ private:
     SlideGroupLibrary* m_slideGroupLibrary;
     ThemeManager* m_themeManager;
     MediaLibrary* m_mediaLibrary;
+    QString m_fileToOpen;   ///< See openFromOutside(); waiting for a dialog to close
     QJsonObject m_videoFingerprints;   ///< Of the opened file, for videos missing here
     VideoThumbnailGenerator* m_thumbnailGenerator;
     RemoteServer* m_remoteServer;

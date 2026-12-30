@@ -4,6 +4,45 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - First-Use Problems
+
+### Summary
+Double-clicking a presentation opens it, a new library starts with sample songs, and users of a beta hear about new betas.
+
+### Work Completed
+- **Double-click**: Windows passed the file to Clarity, which never looked at its arguments. It now opens the file.
+- **Only one control window**: a second Clarity took the display connection from the first, and both saved the song library over each other. It now hands its file to the running one and exits (`SingleInstance`).
+- Opening this way asks before replacing what is on the output, offers to save changes, and waits while a dialog is open.
+- **Sample songs** were installed in a folder that Clarity never read. They are now added when there is no song library yet.
+- **Sample songs replaced**: "How Great Thou Art" was marked as public domain, but its English lyrics are under copyright. "Great Is Thy Faithfulness" still is in some countries. The samples are now "Amazing Grace", "Holy, Holy, Holy" and "It Is Well with My Soul".
+- **Updates**: every release so far is a beta, and betas were ignored by default, so the check always said "up to date". Whoever runs a beta now hears about betas, unless they turned that off.
+- `beta.10` was considered older than `beta.9`.
+- **Saved services** (follow-up): a lyric correction made on another computer was hidden by an older version of the same song in this library. Songs now have a `modified` time and the newer lyrics are shown.
+
+### Technical Decisions
+- **The IPC server doubles as the "already running" check**, so there is no lock file that a crash could leave behind.
+- **If the running Clarity doesn't answer** within 5 seconds, the user can start another one anyway. Refusing could leave a church without a screen.
+- **Samples are added once.** Deleting them leaves an empty library file, so they don't return.
+
+### Testing
+- New `FirstUseTest`. Its checks were confirmed to fail with the fixes taken out.
+- Full suite on Linux. In the real app: started with a file, started again with another, and started while the first one hung.
+
+### Issues/Blockers
+- **German and French are mostly untranslated**: 12 texts each, compared with 175 in Spanish. New texts of the last sessions aren't in any of them.
+- Existing users don't get the sample songs.
+- Versions up to 0.1.2-beta.1.2 still ignore betas. Their users must turn on "Include beta releases" or update by hand once.
+- Windows may flash the taskbar button instead of bringing the window forward.
+- Double-clicking on a Mac needs the app bundle that doesn't exist yet. Not tested on Windows or Mac.
+
+### Next Steps
+- CCLI overcounts, undo memory, log files.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Saved Services Open Correctly Everywhere
 
 ### Summary

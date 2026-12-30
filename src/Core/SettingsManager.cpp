@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SettingsManager.h"
+#include "Core/Version.h"
 #include <QRandomGenerator>
 #include <QCoreApplication>
 #include <QDebug>
@@ -762,7 +763,10 @@ void SettingsManager::setAutoCheckForUpdates(bool enabled)
 
 bool SettingsManager::includeBetaUpdates() const
 {
-    return m_settings->value("Updates/IncludeBeta", false).toBool();
+    // Someone running a beta wants to hear about the next one. With "off" as the
+    // default they were told that Clarity is up to date, whatever came out.
+    const bool runningBeta = QString(CLARITY_VERSION_SUFFIX).startsWith('-');
+    return m_settings->value("Updates/IncludeBeta", runningBeta).toBool();
 }
 
 void SettingsManager::setIncludeBetaUpdates(bool enabled)

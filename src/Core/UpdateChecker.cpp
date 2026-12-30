@@ -135,13 +135,29 @@ int UpdateChecker::compareVersions(const QString& a, const QString& b)
         if (numA > numB) return  1;
     }
 
-    // Bases are equal — release > pre-release, pre-release compared as strings
+    // Bases are equal — release > pre-release
     if (suffixA.isEmpty() && suffixB.isEmpty()) return 0;
     if (suffixA.isEmpty()) return  1;  // a has no suffix → a is a release → a > b
     if (suffixB.isEmpty()) return -1;  // b has no suffix → b is a release → b > a
-    if (suffixA < suffixB) return -1;
-    if (suffixA > suffixB) return  1;
-    return 0;
+
+    // Part by part, as semantic versioning defines it. As plain text,
+    // "beta.10" would be older than "beta.9".
+    const QStringList idsA = suffixA.split('.');
+    const QStringList idsB = suffixB.split('.');
+    for (int i = 0; i < qMin(idsA.size(), idsB.size()); ++i) {
+        bool aIsNumber = false, bIsNumber = false;
+        const int numA = idsA[i].toInt(&aIsNumber);
+        const int numB = idsB[i].toInt(&bIsNumber);
+        if (aIsNumber && bIsNumber) {
+            if (numA != numB) return numA < numB ? -1 : 1;
+        } else if (aIsNumber != bIsNumber) {
+            return aIsNumber ? -1 : 1;   // numbers come before words
+        } else if (idsA[i] != idsB[i]) {
+            return idsA[i] < idsB[i] ? -1 : 1;
+        }
+    }
+    if (idsA.size() == idsB.size()) return 0;
+    return idsA.size() < idsB.size() ? -1 : 1;
 }
 
 } // namespace Clarity

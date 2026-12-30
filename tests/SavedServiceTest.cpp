@@ -261,6 +261,44 @@ private slots:
         QCOMPARE(later.slides(), QStringList({"Amazing Grace", "grace one", "fixed"}));
     }
 
+    void songCorrectedOnTheOtherComputer_data()
+    {
+        QTest::addColumn<bool>("correctedHere");
+        QTest::newRow("before saving, there") << false;
+        QTest::newRow("later, here") << true;
+    }
+    void songCorrectedOnTheOtherComputer()
+    {
+        // Both have the song, as after "Add to Library". The newer lyrics win.
+        QFETCH(bool, correctedHere);
+        saveSong(makeSong("Grace", {"typo"}, "123"));
+        const QByteArray first = readFile(m_path);
+        {
+            Computer other;
+            other.open(m_path, "Add to Library");
+        }
+        const QByteArray otherLibrary = readFile(configDir() + "/songs.json");
+        newComputer();
+        {
+            Computer computer;
+            QVERIFY(writeFile(m_path, first));
+            computer.open(m_path, "Add to Library");
+            const int id = computer.library->findByCcliNumber("123").value(0).id();
+            computer.library->updateSong(id, makeSong("Grace", {"corrected"}, "123"));
+            computer.save(m_path);
+        }
+        newComputer();
+        QVERIFY(writeFile(configDir() + "/songs.json", otherLibrary));
+        Computer other;
+        if (correctedHere) {
+            QTest::qWait(5);
+            const int id = other.library->findByCcliNumber("123").value(0).id();
+            other.library->updateSong(id, makeSong("Grace", {"corrected here"}, "123"));
+        }
+        QCOMPARE(other.open(m_path), QStringList());
+        QCOMPARE(other.slides(), QStringList({"Grace", correctedHere ? "corrected here" : "corrected"}));
+    }
+
     void librarySongLostSections()
     {
         Computer computer;

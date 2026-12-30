@@ -137,10 +137,14 @@ public:
      */
     QList<Song> findByCcliNumber(const QString& ccliNumber) const;
 
+    /// Adds the songs of another library file, if there is one at @p path.
+    /// The file itself belongs to the program folder and is only read.
+    void addSamples(const QString& path);
+
     /**
      * @brief Find the song that a presentation file has a copy of
      *
-     * Either the same song, which may have been edited here since, or one with
+     * Either the same song, unless its lyrics are older than the copy, or one with
      * exactly the same title and lyrics. Never just a similar one: its lyrics
      * would replace what was prepared.
      * @return The song's ID, or -1

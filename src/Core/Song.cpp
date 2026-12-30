@@ -196,6 +196,8 @@ QJsonObject Song::toJson() const
     json["id"] = m_id;
     if (!m_uid.isEmpty())
         json["uid"] = m_uid;
+    if (m_modified.isValid())
+        json["modified"] = m_modified.toUTC().toString(Qt::ISODateWithMs);
     json["title"] = m_title;
     json["author"] = m_author;
     json["copyright"] = m_copyright;
@@ -229,6 +231,7 @@ Song Song::fromJson(const QJsonObject& json)
     Song song;
     song.m_id = json["id"].toInt();
     song.m_uid = json["uid"].toString();
+    song.m_modified = QDateTime::fromString(json["modified"].toString(), Qt::ISODateWithMs);
     song.m_title = json["title"].toString();
     song.m_author = json["author"].toString();
     song.m_copyright = json["copyright"].toString();

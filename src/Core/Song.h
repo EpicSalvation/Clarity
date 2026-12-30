@@ -289,6 +289,11 @@ public:
     QString uid() const { return m_uid; }
     void setUid(const QString& uid) { m_uid = uid; }
 
+    /// When title or lyrics were last edited; invalid if never. Tells which of
+    /// two versions of a song is newer.
+    QDateTime modified() const { return m_modified; }
+    void setModified(const QDateTime& time) { m_modified = time; }
+
     /// Same title and lyrics
     bool hasSameContent(const Song& other) const;
 
@@ -408,6 +413,7 @@ public:
 private:
     int m_id;
     QString m_uid;
+    QDateTime m_modified;
     QString m_title;
     QString m_author;
     QString m_copyright;

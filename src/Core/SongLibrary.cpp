@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SongLibrary.h"
+#include <QJsonDocument>
 #include <QUuid>
 #include <QJsonArray>
 #include <QStandardPaths>
@@ -140,6 +141,8 @@ bool SongLibrary::updateSong(int id, const Song& song)
     Song updated = song;
     updated.setId(id);  // Preserve both, whatever the editor made of them
     updated.setUid(m_songs[index].uid());
+    updated.setModified(updated.hasSameContent(m_songs[index]) ? m_songs[index].modified()
+                                                               : QDateTime::currentDateTimeUtc());
     m_songs[index] = updated;
     emit songUpdated(id);
     return true;
@@ -303,10 +306,34 @@ QList<Song> SongLibrary::findByCcliNumber(const QString& ccliNumber) const
     return results;
 }
 
+void SongLibrary::addSamples(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qDebug() << "No sample songs at" << path;
+        return;
+    }
+    const QJsonArray songs = QJsonDocument::fromJson(file.readAll()).object()["songs"].toArray();
+    if (songs.isEmpty())
+        qWarning() << "No songs in the sample library" << path;
+    for (const QJsonValue& value : songs) {
+        Song song = Song::fromJson(value.toObject());
+        song.setAddedDate(QDateTime());   // now, not when the sample was written
+        addSong(song);
+    }
+    saveLibrary();
+}
+
 int SongLibrary::findSaved(const Song& copy) const
 {
     for (const Song& song : m_songs) {
-        if (!copy.uid().isEmpty() && song.uid() == copy.uid())
+        if (copy.uid().isEmpty() || song.uid() != copy.uid())
+            continue;
+        // Corrected on the other computer after this library got the song:
+        // showing ours would bring the mistake back
+        const bool copyIsNewer = copy.modified().isValid()
+            && (!song.modified().isValid() || copy.modified() > song.modified());
+        if (!copyIsNewer || song.hasSameContent(copy))
             return song.id();
     }
     for (const Song& song : m_songs) {

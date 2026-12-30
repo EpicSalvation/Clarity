@@ -4,11 +4,14 @@
 #include "ControlMain.h"
 #include "ControlWindow.h"
 #include "AppStyle.h"
+#include "SingleInstance.h"
 #include "Core/SettingsManager.h"
 #include "Core/Version.h"
 #include <QApplication>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QStyleFactory>
 #include <QStyleHints>
 #include <QTimer>
@@ -114,11 +117,39 @@ int ControlMain::run(int argc, char* argv[])
                              AppStyle::apply(&app, AppStyle::ThemeMode::System);
                      });
 
+    // Before creating the window, which already takes over the IPC server.
+    // app.arguments() and not argv: on Windows argv can't hold every file name.
+    const QString file = SingleInstance::fileToOpen(app.arguments());
+    switch (SingleInstance::handOver(file)) {
+    case SingleInstance::Result::NotRunning:
+        break;
+    case SingleInstance::Result::HandedOver:
+        return 0;
+    case SingleInstance::Result::NoAnswer: {
+        // It must stay possible to start: a service may be waiting
+        QMessageBox box(QMessageBox::Warning, "Clarity",
+                        QObject::tr("Clarity is already running, but it isn't responding."));
+        box.setInformativeText(QObject::tr("Wait a moment and try again. If that doesn't help, "
+                                           "close it in the task manager before you start it anew."));
+        QPushButton* start = box.addButton(QObject::tr("Start Anyway"), QMessageBox::AcceptRole);
+        QPushButton* cancel = box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(cancel);
+        box.exec();
+        if (box.clickedButton() != start)
+            return 1;
+        break;
+    }
+    }
+
     ControlWindow window;
     window.show();
 
     // Queued so that the window is on screen before any message box appears
-    QTimer::singleShot(0, &window, &ControlWindow::runStartupChecks);
+    QTimer::singleShot(0, &window, [&window, file] {
+        window.runStartupChecks();   // may restore unsaved work, so it comes first
+        if (!file.isEmpty())
+            window.openFromOutside(file);
+    });
 
     return app.exec();
 }

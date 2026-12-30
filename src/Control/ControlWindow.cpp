@@ -53,6 +53,7 @@
 #include <QFileInfo>
 #include <QDesktopServices>
 #include <cstdlib>
+#include <utility>
 
 namespace Clarity {
 
@@ -150,7 +151,13 @@ ControlWindow::ControlWindow(QWidget* parent)
     }
 
     // Load song library
+    const bool firstStart = !QFile::exists(m_songLibrary->storage().path());
     m_songLibrary->loadLibrary();
+    // Something to try things out with. Only once: after that the library
+    // exists, even if all songs were deleted from it.
+    if (firstStart)
+        m_songLibrary->addSamples(QCoreApplication::applicationDirPath()
+                                  + "/config/Clarity/songs.json");
 
     // Load slide group library
     m_slideGroupLibrary->loadLibrary();
@@ -1464,6 +1471,12 @@ void ControlWindow::onMessageReceived(QLocalSocket* client, const QJsonObject& m
         updatePreviewStates();
     } else if (type == "screenStatus") {
         onScreenStatus(message);
+    } else if (type == "openFile") {
+        // From a second Clarity, which waits for this answer to exit. Open the
+        // file afterwards: that can take as long as a question is on screen.
+        m_ipcServer->sendToClient(client, {{"type", "openFileAccepted"}});
+        const QString path = message["path"].toString();
+        QTimer::singleShot(0, this, [this, path] { openFromOutside(path); });
     }
 }
 
@@ -2445,6 +2458,57 @@ void ControlWindow::runStartupChecks()
 {
     reportStorageProblems();
     offerCrashRecovery();
+}
+
+void ControlWindow::openFromOutside(const QString& filePath)
+{
+    // Windows may only flash the taskbar button instead, if the user is busy
+    // in another program
+    setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+    show();
+    raise();
+    activateWindow();
+    if (filePath.isEmpty()) return;
+
+    // If another file is already waiting, this one takes its place, and the
+    // timer that is running will find it
+    const bool alreadyWaiting = !m_fileToOpen.isEmpty();
+    m_fileToOpen = filePath;
+    if (alreadyWaiting) return;
+    if (QApplication::activeModalWidget()) {
+        statusBar()->showMessage(tr("%1 will be opened when you close the dialog.")
+                                     .arg(QFileInfo(filePath).fileName()), 10000);
+    }
+    openWaitingFile();
+}
+
+void ControlWindow::openWaitingFile()
+{
+    // Not underneath a dialog: it may be about the presentation we'd replace.
+    // Qt has no signal for "the last dialog closed", so look again regularly.
+    if (QApplication::activeModalWidget()) {
+        QTimer::singleShot(200, this, &ControlWindow::openWaitingFile);
+        return;
+    }
+    // Taken out first: the questions below let other requests come in
+    const QString filePath = std::exchange(m_fileToOpen, QString());
+
+    // Loading it again would throw away unsaved changes
+    if (m_hasPresentation && QFileInfo(filePath) == QFileInfo(m_currentFilePath)) return;
+
+    if (m_hasPresentation && m_outputVisible) {
+        QMessageBox box(QMessageBox::Question, tr("Open Presentation"),
+                        tr("Open %1 now?").arg(QFileInfo(filePath).fileName()),
+                        QMessageBox::NoButton, this);
+        box.setInformativeText(tr("The output display is on. This replaces what it shows."));
+        QPushButton* open = box.addButton(tr("Open"), QMessageBox::AcceptRole);
+        QPushButton* cancel = box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(cancel);
+        box.exec();
+        if (box.clickedButton() != open) return;
+    }
+    if (m_hasPresentation && !promptSaveIfDirty()) return;
+    openFile(filePath);
 }
 
 void ControlWindow::reportStorageProblems()

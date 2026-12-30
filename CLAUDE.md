@@ -109,6 +109,8 @@ clarity/
 - Load and save JSON library files through `JsonLibraryFile`. Never write over a
   file that couldn't be read.
 - Never store user data in the program folder; the installer owns it.
+  `config/Clarity/songs.json` there holds the sample songs. They are copied into
+  the library once, when there is no library file yet, and only read.
 - Use `markClean()` rather than setting `m_isDirty = false`; it also removes the
   crash-recovery copy.
 - Run `ctest --test-dir build --output-on-failure` after changing any of this.
@@ -256,6 +258,21 @@ Sent by every client on a normal exit. A client that disconnects **without** it 
 ```json
 { "type": "closing" }
 ```
+
+---
+
+#### 9. Open File (second Clarity → Server)
+Only one control window runs at a time. A second one, started by double-clicking a `.cly`, sends this, waits for the answer and exits. See `SingleInstance`.
+
+```json
+{ "type": "openFile", "path": "/home/me/sunday.cly" }
+{ "type": "openFileAccepted" }
+```
+
+**Fields**:
+- `path` (string): Absolute path, or empty to only bring the window to the front
+
+**Usage**: Handled by `ControlWindow::openFromOutside()`, which asks before replacing what is on screen and waits while a dialog is open. The answer is sent before the file is opened.
 
 ### Live and viewed slide
 What is on screen and what the operator is looking at are two different slides.
@@ -419,7 +436,7 @@ Slides of songs and scripture are regenerated from the library. What the user ch
 
 A `.cly` must show the same service on another computer. IDs and paths mean nothing there, so never save one without what is needed to check it.
 
-- **Songs**: `"songId"` plus `"song"`, a copy of the song. `SongLibrary::findSaved()` decides on opening whether the library has it: the same `uid` (then the library's version is shown, with later edits), or identical title and lyrics. Otherwise the copy is shown. Use `SongItem::song()`, never `getSong(songId())`.
+- **Songs**: `"songId"` plus `"song"`, a copy of the song. `SongLibrary::findSaved()` decides on opening whether the library has it: the same `uid` (then the library's version is shown, with later edits, unless the copy's `modified` time is newer), or identical title and lyrics. Otherwise the copy is shown. Use `SongItem::song()`, never `getSong(songId())`.
 - **Scripture**: `"translation"` plus `"verses"`, the text. The database is only asked if there are no verses yet.
 - **Videos**: `"backgroundVideoPath"` plus a top-level `"videos"` object, path → fingerprint (`SavedVideos`). Anything that stores a video path must use that key.
 - **Images** are embedded.

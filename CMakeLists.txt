@@ -181,6 +181,8 @@ set(CLARITY_CONTROL_SOURCES
     src/Control/ThemeSelectorDialog.cpp
     src/Control/PlaylistDelegate.h
     src/Control/PlaylistDelegate.cpp
+    src/Control/SingleInstance.h
+    src/Control/SingleInstance.cpp
     src/Control/SlideGridDelegate.h
     src/Control/SlideGridDelegate.cpp
     src/Control/SlideGridView.h

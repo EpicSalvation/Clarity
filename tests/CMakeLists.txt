@@ -51,6 +51,13 @@ target_compile_definitions(SavedServiceTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME SavedService COMMAND SavedServiceTest)
 
+# Double-clicking a presentation, sample songs, updates.
+add_executable(FirstUseTest FirstUseTest.cpp TestSupport.h)
+target_link_libraries(FirstUseTest PRIVATE ClarityControlForTests)
+target_compile_definitions(FirstUseTest PRIVATE
+    CLARITY_SAMPLES="${CMAKE_SOURCE_DIR}/samples/songs.json")
+add_test(NAME FirstUse COMMAND FirstUseTest)
+
 # Who may use the phone remote.
 add_executable(RemoteSecurityTest RemoteSecurityTest.cpp TestSupport.h)
 target_link_libraries(RemoteSecurityTest PRIVATE ClarityControlForTests Qt6::WebSockets)
@@ -69,7 +76,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService RemoteSecurity PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse RemoteSecurity PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
