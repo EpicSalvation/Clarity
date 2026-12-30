@@ -1,6 +1,6 @@
 # Prepare Without Going Live
 
-Status: waiting for approval
+Status: approved
 
 ## Why
 
