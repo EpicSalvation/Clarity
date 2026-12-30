@@ -105,7 +105,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Slide auto-advance** with per-slide and group-level timers
 - Save/load presentations (.cly format)
 - **Crash recovery** - unsaved work is backed up within seconds and offered again after a crash
-- **Sleep prevention** - Windows keeps the computer and projector on while the output is showing
+- **Sleep prevention** - Windows and macOS keep the computer and projector on while the output is showing
 - **Display recovery** - a display that crashes is restarted with whatever the audience should be seeing
 - **Damaged library protection** - a library file that can't be read is kept, never overwritten
 

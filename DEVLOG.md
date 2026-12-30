@@ -7,26 +7,29 @@ A chronological record of development work on the Clarity project.
 ## 2026-12-30 - Sleep Prevention
 
 ### Summary
-Windows no longer turns off the projector or puts the computer to sleep while the output is showing, for example during a long sermon when nobody touches the keyboard.
+Windows and macOS no longer turn off the projector or put the computer to sleep while the output is showing, for example during a long sermon when nobody touches the keyboard.
 
 ### Work Completed
-- `SleepBlocker` (new) asks Windows to stay awake. The output display activates it while its window is visible, and releases it when the output is hidden, closed or loses its screen.
+- `SleepBlocker` (new) asks the system to stay awake: `SetThreadExecutionState` on Windows, an IOKit power assertion on macOS (links the IOKit and CoreFoundation frameworks). The output display activates it while its window is visible, and releases it when the output is hidden, closed or loses its screen.
 
 ### Technical Decisions
-- **Exception to "no Windows-specific APIs"**: approved by the project owner, since Qt offers no equivalent. The call is confined to `SleepBlocker.cpp` and does nothing on other systems.
-- **In the output process, not the control app**: the projector stays on if the control app crashes, and Windows drops the request by itself if the output crashes.
+- **Exception to "no Windows-specific APIs"**: approved by the project owner for Windows, then macOS, since Qt offers no equivalent. The calls are confined to `SleepBlocker.cpp`. Linux is not covered; churches are expected to use Windows or a Mac.
+- **In the output process, not the control app**: the projector stays on if the control app crashes, and the system drops the request by itself if the output crashes.
 
 ### Testing
 - `DisplayWindowTest` checks when staying awake is requested.
 - The Windows code was compiled with MinGW, but not run.
+- The macOS code was cross-compiled for Apple silicon and Intel against stand-ins for Apple's headers, with signatures checked against a published binding. It has not been built with Xcode, linked or run.
 
 ### Issues/Blockers
 - Needs a check on Windows: with the output showing, `powercfg /requests` (as administrator) should list Clarity under DISPLAY and SYSTEM, and stop listing it once the output is hidden.
-- Closing the lid or choosing Sleep still puts the computer to sleep. A classic screen saver, if enabled, may still start.
+- Needs a check on a Mac: `pmset -g assertions` should list "Clarity is showing slides" while the output is showing.
+- There is no macOS packaging or CI build in the repository yet.
+- Closing the lid or choosing Sleep still puts the computer to sleep. A classic Windows screen saver, if enabled, may still start.
 - NDI output and the confidence monitor don't keep the computer awake on their own.
 
 ### Next Steps
-- Run the Windows check above.
+- Run the Windows and Mac checks above.
 
 ### Commit(s)
 Branch: `claude/relaxed-volta-a1809z`

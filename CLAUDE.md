@@ -608,8 +608,8 @@ The devlog serves multiple purposes:
 
 ## Key Constraints
 
-- **Windows primary development**, but keep code cross-platform (no Windows-specific APIs)
-  - Approved exception: `SleepBlocker.cpp` calls `SetThreadExecutionState`, because Qt can't keep the computer awake. Keep it confined to that file
+- **Windows primary development**, but keep code cross-platform (no platform-specific APIs)
+  - Approved exception: `SleepBlocker.cpp` calls `SetThreadExecutionState` (Windows) and `IOPMAssertionCreateWithName` (macOS), because Qt can't keep the computer awake. Keep it confined to that file
 - **Performance**: Slide transitions must feel instant (<50ms)
 - **Reliability**: Output must keep displaying if control crashes
 - **Simplicity**: Phase 1 is minimal; resist adding features not listed

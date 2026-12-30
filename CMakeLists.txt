@@ -132,6 +132,11 @@ target_link_libraries(ClarityCore
         Qt6::WebSockets
 )
 
+# Apple's power management API, used by SleepBlocker
+if(APPLE)
+    target_link_libraries(ClarityCore PRIVATE "-framework IOKit" "-framework CoreFoundation")
+endif()
+
 target_include_directories(ClarityCore
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src
