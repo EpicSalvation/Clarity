@@ -4,6 +4,40 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Phone Remote Requires a PIN
+
+### Summary
+The phone remote ran by default without a PIN, so anyone on the church Wi-Fi could change slides. It now requires a random PIN unless that is turned off, and scanning the QR code enters it.
+
+### Work Completed
+- **PIN by default**: each installation makes up its own 6-digit PIN. Existing installations get one too, unless the PIN was turned on and off again before.
+- **Empty PIN**: a PIN that was too short was discarded without a word. With none stored, the server then accepted an empty one. Settings now refuses short PINs, and the server never accepts an empty one.
+- **QR code** contains the PIN; the window also shows it for people who type the address.
+- **Phones remember the PIN**. They reconnect whenever the screen turns on, and used to ask again each time.
+- **Changing the PIN** makes all connected phones log in again, including those that connected while none was required.
+- Settings shows the PIN in readable form, and warns when it is turned off.
+
+### Technical Decisions
+- **The remote stays on by default.** With a PIN it is safe enough, and turning it off would break it for churches that use it.
+- **The PIN is after the `#` in the address**, which browsers don't send over the network. The page removes it from the address bar.
+
+### Testing
+- New `RemoteSecurityTest` uses the real server over a WebSocket.
+- By hand on Linux: scanned the code of the real app and used Chromium as the phone (scan, reload, reconnect, wrong PIN, outdated code).
+
+### Issues/Blockers
+- Not tested on Windows or a real phone. New texts are not translated.
+- The connection is not encrypted, so someone able to record the Wi-Fi traffic could read the PIN. Phones show warnings for local HTTPS servers, so there is no simple fix.
+- After updating, phones that were already in use ask for the PIN once. Mention this in the release notes.
+
+### Next Steps
+- Prepare slides without going live (needs a design first).
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Edits of Song and Scripture Slides Are Kept
 
 ### Summary

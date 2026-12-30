@@ -4186,6 +4186,15 @@ void ControlWindow::showQrCode()
     urlLabel->setFont(urlFont);
     layout->addWidget(urlLabel);
 
+    // For people who type the address instead of scanning the code
+    if (m_remoteServer->pinEnabled()) {
+        QLabel* pinLabel = new QLabel(tr("PIN: %1").arg(m_settingsManager->remoteControlPin()), dialog);
+        pinLabel->setAlignment(Qt::AlignCenter);
+        pinLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        pinLabel->setFont(titleFont);
+        layout->addWidget(pinLabel);
+    }
+
     // Instructions
     QLabel* instructionsLabel = new QLabel(
         tr("Open this URL on your phone or tablet to control\n"

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SettingsManager.h"
+#include <QRandomGenerator>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFile>
@@ -222,7 +223,10 @@ void SettingsManager::setRemoteControlPort(quint16 port)
 
 bool SettingsManager::remoteControlPinEnabled() const
 {
-    return m_settings->value("RemoteControl/PinEnabled", false).toBool();
+    // Required unless turned off on purpose: the remote runs by default, and
+    // church Wi-Fi is often open to everyone. Versions before this one only
+    // stored the setting when it was changed, so this protects them too.
+    return m_settings->value("RemoteControl/PinEnabled", true).toBool();
 }
 
 void SettingsManager::setRemoteControlPinEnabled(bool enabled)
@@ -237,7 +241,16 @@ void SettingsManager::setRemoteControlPinEnabled(bool enabled)
 
 QString SettingsManager::remoteControlPin() const
 {
-    return m_settings->value("RemoteControl/Pin", "").toString();
+    // Never empty: without a PIN, "PIN required" would lock everyone out or let
+    // everyone in. A random one is made up the first time it is needed.
+    QString pin = m_settings->value("RemoteControl/Pin").toString();
+    if (pin.isEmpty()) {
+        pin = QString("%1").arg(QRandomGenerator::system()->bounded(1000000), 6, 10, QChar('0'));
+        m_settings->setValue("RemoteControl/Pin", pin);
+        m_settings->sync();
+        qDebug() << "SettingsManager: Generated a remote control PIN";
+    }
+    return pin;
 }
 
 void SettingsManager::setRemoteControlPin(const QString& pin)

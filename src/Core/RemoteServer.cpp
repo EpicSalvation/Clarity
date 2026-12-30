@@ -118,9 +118,16 @@ QString RemoteServer::serverUrl() const
     return QString("http://%1:%2").arg(ip).arg(m_port);
 }
 
+QString RemoteServer::connectUrl() const
+{
+    // The part after '#' stays in the browser: it is never sent over the
+    // network. The page reads it, and then removes it from the address bar.
+    return m_pinEnabled ? serverUrl() + "/#pin=" + m_pin : serverUrl();
+}
+
 QImage RemoteServer::qrCode(int moduleSize, int margin) const
 {
-    return QrCode::generate(serverUrl(), moduleSize, margin);
+    return QrCode::generate(connectUrl(), moduleSize, margin);
 }
 
 void RemoteServer::setPort(quint16 port)
@@ -137,8 +144,9 @@ void RemoteServer::setPin(bool enabled, const QString& pin)
     m_pin = pin;
     qDebug() << "RemoteServer: PIN protection" << (enabled ? "enabled" : "disabled");
 
-    // If PIN settings changed, clear authenticated clients and notify them
-    if (pinChanged && !m_authenticatedClients.isEmpty()) {
+    // If PIN settings changed, everyone has to log in again. This includes
+    // clients that never logged in because no PIN was required until now.
+    if (pinChanged && !m_webSocketClients.isEmpty()) {
         m_authenticatedClients.clear();
         qDebug() << "RemoteServer: Cleared authenticated clients due to PIN change";
 
@@ -151,6 +159,10 @@ void RemoteServer::setPin(bool enabled, const QString& pin)
         QByteArray message = QJsonDocument(notification).toJson(QJsonDocument::Compact);
         for (QWebSocket* client : m_webSocketClients) {
             client->sendTextMessage(QString::fromUtf8(message));
+            // Slides were withheld if this client was still at the PIN prompt
+            if (isAuthorized(client)) {
+                client->sendTextMessage(QJsonDocument(stateJson()).toJson(QJsonDocument::Compact));
+            }
         }
     }
 }
@@ -491,6 +503,7 @@ void RemoteServer::onWebSocketTextMessage(const QString& message)
             response["success"] = false;
             response["pinRequired"] = true;
             response["error"] = "Too many attempts. Try again later.";
+            response["lockedOut"] = true;   // says nothing about whether the PIN was right
             qWarning() << "RemoteServer: PIN attempt from locked-out peer" << peer;
             client->sendTextMessage(QJsonDocument(response).toJson(QJsonDocument::Compact));
             return;
@@ -503,7 +516,7 @@ void RemoteServer::onWebSocketTextMessage(const QString& message)
             }
             response["success"] = true;
             response["pinRequired"] = false;
-        } else if (constantTimeEquals(pin, m_pin)) {
+        } else if (!m_pin.isEmpty() && constantTimeEquals(pin, m_pin)) {
             // Correct PIN
             if (!m_authenticatedClients.contains(client)) {
                 m_authenticatedClients.append(client);
@@ -1016,6 +1029,46 @@ let ws = null;
 let reconnectTimer = null;
 let authenticated = false;
 
+// The PIN is remembered on this device. Phones drop the connection whenever
+// their screen turns off, and nobody can retype a PIN in the middle of a song.
+// Storage can be unavailable (private browsing); the PIN then lasts until the
+// page is closed.
+let rememberedPin = null;
+try { rememberedPin = localStorage.getItem('pin'); } catch (e) {}
+
+function rememberPin(pin) {
+    rememberedPin = pin;
+    try {
+        if (pin) localStorage.setItem('pin', pin);
+        else localStorage.removeItem('pin');
+    } catch (e) {}
+}
+
+// The QR code puts the PIN after the '#'. Take it out of the address bar, so
+// that it isn't passed on with a shared link or seen over someone's shoulder.
+function takePinFromAddress() {
+    const match = location.hash.match(/^#pin=([0-9]+)$/);
+    if (!match) return false;
+    rememberPin(match[1]);
+    history.replaceState(null, '', location.pathname);
+    return true;
+}
+takePinFromAddress();
+
+// Scanning a new code while the page is open changes the address only
+window.addEventListener('hashchange', function() {
+    if (takePinFromAddress()) logIn(rememberedPin);
+});
+
+let lastPin = null;   // the one waiting for an answer
+
+function logIn(pin) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        lastPin = pin;
+        ws.send(JSON.stringify({ type: 'auth', pin: pin }));
+    }
+}
+
 function connect() {
     const wsUrl = 'ws://' + location.hostname + ':%7';
     ws = new WebSocket(wsUrl);
@@ -1049,7 +1102,9 @@ function handleMessage(data) {
     // Handle authentication status check response
     if (data.type === 'authStatus') {
         if (data.pinRequired && !data.authenticated) {
-            showPinDialog();
+            authenticated = false;
+            if (rememberedPin) logIn(rememberedPin);
+            else showPinDialog();
         } else {
             hidePinDialog();
             authenticated = true;
@@ -1066,6 +1121,7 @@ function handleMessage(data) {
     // Handle authentication response
     if (data.type === 'authResponse') {
         if (data.success) {
+            if (data.pinRequired) rememberPin(lastPin);
             hidePinDialog();
             authenticated = true;
             document.getElementById('status').className = 'status connected';
@@ -1075,6 +1131,10 @@ function handleMessage(data) {
                 reconnectTimer = null;
             }
         } else {
+            // A remembered PIN fails once it was changed in Clarity: ask for
+            // the new one. During a lockout it may still be the right one.
+            if (!data.lockedOut) rememberPin(null);
+            showPinDialog();
             document.getElementById('pinError').style.display = 'block';
             document.getElementById('pinError').textContent = data.error || i18n.incorrectPin;
             document.getElementById('pinInput').value = '';
@@ -1127,9 +1187,9 @@ function hidePinDialog() {
 
 function submitPin() {
     const pin = document.getElementById('pinInput').value;
-    if (pin && ws && ws.readyState === WebSocket.OPEN) {
+    if (pin) {
         document.getElementById('pinError').style.display = 'none';
-        ws.send(JSON.stringify({ type: 'auth', pin: pin }));
+        logIn(pin);
     }
 }
 

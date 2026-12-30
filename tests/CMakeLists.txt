@@ -37,6 +37,11 @@ add_executable(SlideEditTest SlideEditTest.cpp TestSupport.h)
 target_link_libraries(SlideEditTest PRIVATE ClarityControlForTests)
 add_test(NAME SlideEdit COMMAND SlideEditTest)
 
+# Who may use the phone remote.
+add_executable(RemoteSecurityTest RemoteSecurityTest.cpp TestSupport.h)
+target_link_libraries(RemoteSecurityTest PRIVATE ClarityControlForTests Qt6::WebSockets)
+add_test(NAME RemoteSecurity COMMAND RemoteSecurityTest)
+
 # Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers
 # to simulate that; since Qt 6.9 they have a CMake package of their own.
 find_package(Qt6 QUIET OPTIONAL_COMPONENTS GuiPrivate)
@@ -50,7 +55,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit PROPERTIES
+    ScreenOverride SlideEdit RemoteSecurity PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

@@ -45,7 +45,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 #### Remote Control
 - **Mobile web interface** for controlling presentations from phone/tablet
 - **QR code** for easy connection (click URL in status bar)
-- **PIN protection** to prevent unauthorized access
+- **PIN protection**, on by default with a random PIN; scanning the QR code enters it automatically
 - Real-time slide preview and navigation controls
 
 #### Multi-Language Support

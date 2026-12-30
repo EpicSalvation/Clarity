@@ -531,7 +531,9 @@ void SettingsDialog::createRemoteControlPage()
     m_remoteControlPinEdit = new QLineEdit(pinGroup);
     m_remoteControlPinEdit->setPlaceholderText(tr("4-8 digits"));
     m_remoteControlPinEdit->setMaxLength(8);
-    m_remoteControlPinEdit->setEchoMode(QLineEdit::Password);
+    m_remoteControlPinEdit->setObjectName("remotePinEdit");
+    // Readable on purpose: the operator has to tell it to the people who use
+    // the remote, and a random PIN that can't be seen would be useless
     // Only allow digits
     m_remoteControlPinEdit->setValidator(new QRegularExpressionValidator(
         QRegularExpression("^[0-9]{0,8}$"), m_remoteControlPinEdit));
@@ -541,10 +543,18 @@ void SettingsDialog::createRemoteControlPage()
     connect(m_remoteControlPinEnabledCheckBox, &QCheckBox::toggled,
             m_remoteControlPinEdit, &QLineEdit::setEnabled);
 
+    QLabel* noPinLabel = new QLabel(
+        tr("Without a PIN, anyone on the same network can change your slides."), pinGroup);
+    noPinLabel->setWordWrap(true);
+    noPinLabel->setVisible(!m_remoteControlPinEnabledCheckBox->isChecked());
+    connect(m_remoteControlPinEnabledCheckBox, &QCheckBox::toggled,
+            noPinLabel, &QLabel::setHidden);
+    pinLayout->addRow(noPinLabel);
+
     QLabel* pinHelpLabel = new QLabel(
         tr("When PIN is enabled, users must enter the correct PIN before they can "
-           "control the presentation. This prevents unauthorized access from other "
-           "devices on the network."),
+           "control the presentation. Scanning the QR code (click the address in the "
+           "status bar) enters it automatically, and phones remember it."),
         pinGroup);
     pinHelpLabel->setWordWrap(true);
     pinHelpLabel->setStyleSheet(AppStyle::helpLabelStyle());
@@ -1111,6 +1121,17 @@ void SettingsDialog::saveSettings()
 
 void SettingsDialog::onOkClicked()
 {
+    // SettingsManager rejects such a PIN. Say so here, or the operator would
+    // believe that the new PIN is in use.
+    const int pinLength = m_remoteControlPinEdit->text().length();
+    if (m_remoteControlPinEnabledCheckBox->isChecked() && pinLength < 4) {
+        m_categoryList->setCurrentRow(m_categoryList->count() - 1);   // Remote Control is the last page
+        QMessageBox::warning(this, tr("Remote Control"),
+                             tr("The PIN for the remote control must have 4 to 8 digits."));
+        m_remoteControlPinEdit->setFocus();
+        return;
+    }
+
     saveSettings();
     accept();
 }
