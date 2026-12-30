@@ -79,6 +79,9 @@ public:
     explicit OutputDisplay(QObject* parent = nullptr);
     explicit OutputDisplay(const QString& clientType, QObject* parent = nullptr);
 
+    /// The connection to the control app, shared with DisplayWindow
+    IpcClient* ipcClient() const { return m_ipcClient; }
+
     // Property getters
     QString slideText() const { return m_slideText; }
     QString slideRichText() const { return m_slideRichText; }
@@ -189,12 +192,6 @@ signals:
 
     // Signal for immediate update (cut transition)
     void cutTransition();
-
-    // Signal to toggle fullscreen mode
-    void toggleFullscreen();
-
-    // Signal to toggle visibility
-    void toggleVisibility();
 
 private slots:
     void onConnected();

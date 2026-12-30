@@ -89,6 +89,9 @@ class ConfidenceDisplay : public QObject {
 public:
     explicit ConfidenceDisplay(QObject* parent = nullptr);
 
+    /// The connection to the control app, shared with DisplayWindow
+    IpcClient* ipcClient() const { return m_ipcClient; }
+
     // Current slide getters
     QString currentSlideText() const {
         if (m_currentSlide.hasTextZones()) {
@@ -178,9 +181,6 @@ signals:
     void timerRunningChanged();
     void settingsChanged();
     void autoAdvanceChanged();
-
-    // Signal to toggle visibility of the window
-    void toggleVisibility();
 
 private slots:
     void onConnected();

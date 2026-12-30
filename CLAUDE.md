@@ -243,6 +243,45 @@ Replaces the background with a contrasting solid color while preserving the text
 
 **Usage**: Sent from ControlWindow via `R` key or Clear BG button. Toggle behavior — pressing again restores the slide.
 
+---
+
+#### 7. Set Screen (Server → Client)
+Moves a running display when the screen setting changes. Handled by `DisplayWindow`.
+
+```json
+{ "type": "setScreen", "screen": 1, "avoid": -1 }
+```
+
+**Fields**:
+- `screen` (integer, required): Screen index, or `-1` for automatic (a screen other than the primary one)
+- `avoid` (integer, confidence only): The output's screen setting, so an automatic confidence monitor stays off it
+
+---
+
+#### 8. Screen Status (Client → Server)
+Sent by the output and confidence displays on connection and whenever their window is shown, hidden or loses its screen.
+
+```json
+{ "type": "screenStatus", "clientType": "output", "available": true, "visible": true, "ownScreen": true }
+```
+
+**Fields**:
+- `available` (boolean): Whether the screen the display belongs on is connected
+- `visible` (boolean): Whether the window is showing
+- `ownScreen` (boolean): Whether automatic selection has used a non-primary screen. If the display crashes, its replacement is started with `--wait-for-own-screen` so it can't cover the operator's screen
+
+---
+
+#### 9. Closing (Client → Server)
+Sent by every client on a normal exit. A client that disconnects **without** it has crashed, and the control app restarts it if it was showing.
+
+```json
+{ "type": "closing" }
+```
+
+### Sending from the server
+Writing to a dead client removes it from `IpcServer::m_clients` during the write. Never loop over `m_clients` itself while sending; use `writeTo()` on a copy of the list.
+
 ## Data Models
 
 ### Slide (Phase 1 - Simplified)

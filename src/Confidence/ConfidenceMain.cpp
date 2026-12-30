@@ -3,13 +3,13 @@
 
 #include "ConfidenceMain.h"
 #include "ConfidenceDisplay.h"
+#include "Core/DisplayWindow.h"
 #include "Core/Version.h"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QCommandLineParser>
-#include <QScreen>
 #include <QWindow>
 #include <QUrl>
 #include <QDebug>
@@ -36,10 +36,20 @@ int ConfidenceMain::run(int argc, char* argv[])
     parser.addOption(confidenceOption);
 
     QCommandLineOption screenOption("screen",
-                                     "Screen index to display on",
+                                     "Screen index to display on, or -1 to choose automatically",
                                      "index",
-                                     "0");
+                                     QString::number(DisplayWindow::AUTOMATIC));
     parser.addOption(screenOption);
+
+    QCommandLineOption waitOption("wait-for-own-screen",
+                                  "When choosing automatically, never use the primary screen");
+    parser.addOption(waitOption);
+
+    QCommandLineOption outputScreenOption("output-screen",
+                                          "Screen setting of the output display, to stay off it",
+                                          "index",
+                                          QString::number(DisplayWindow::AUTOMATIC));
+    parser.addOption(outputScreenOption);
 
     parser.process(app);
 
@@ -69,28 +79,14 @@ int ConfidenceMain::run(int argc, char* argv[])
         return -1;
     }
 
-    // Set the window to the specified screen BEFORE showing it
-    QList<QScreen*> screens = QGuiApplication::screens();
-    if (screenIndex >= 0 && screenIndex < screens.size()) {
-        QScreen* targetScreen = screens[screenIndex];
-
-        // Move window to target screen first
-        window->setScreen(targetScreen);
-
-        // Position window on the target screen
-        window->setGeometry(targetScreen->geometry());
-
-        qDebug() << "ConfidenceMain: Set window to screen" << screenIndex
-                 << "(" << targetScreen->name() << ")"
-                 << "at geometry" << targetScreen->geometry();
-    } else {
-        qWarning() << "ConfidenceMain: Invalid screen index" << screenIndex
-                   << "- using default screen (available screens:" << screens.size() << ")";
-    }
-
-    // Now show the window in fullscreen mode
-    window->showFullScreen();
-    qDebug() << "ConfidenceMain: Window shown in fullscreen on screen" << window->screen()->name();
+    // Shows the window on the right screen, and follows that screen if it is
+    // unplugged and reconnected later
+    DisplayWindow displayWindow(window, screenIndex);
+    if (parser.isSet(waitOption))
+        displayWindow.waitForOwnScreen();
+    displayWindow.avoidScreenOf(parser.value(outputScreenOption).toInt());
+    displayWindow.setIpcClient(confidenceDisplay.ipcClient());
+    displayWindow.start();
 
     return app.exec();
 }

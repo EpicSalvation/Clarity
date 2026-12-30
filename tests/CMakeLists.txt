@@ -5,22 +5,39 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 add_executable(LibrarySafetyTest LibrarySafetyTest.cpp TestSupport.h)
 target_link_libraries(LibrarySafetyTest PRIVATE ClarityCore Qt6::Test)
 add_test(NAME LibrarySafety COMMAND LibrarySafetyTest)
-set_tests_properties(LibrarySafety PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# Drives the real control window, so it compiles the control app's sources
-# (listed relative to the repository root).
+# The control app's sources, compiled once for all tests that drive the real
+# control window (paths are listed relative to the repository root).
 list(TRANSFORM CLARITY_CONTROL_SOURCES PREPEND "${CMAKE_SOURCE_DIR}/")
-add_executable(ControlWindowDataSafetyTest
-    ControlWindowDataSafetyTest.cpp
-    TestSupport.h
-    ${CLARITY_CONTROL_SOURCES}
-)
-target_link_libraries(ControlWindowDataSafetyTest PRIVATE
+add_library(ClarityControlForTests STATIC ${CLARITY_CONTROL_SOURCES})
+target_link_libraries(ClarityControlForTests PUBLIC
     ClarityCore Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::Svg Qt6::Test)
+
+add_executable(ControlWindowDataSafetyTest ControlWindowDataSafetyTest.cpp TestSupport.h)
+target_link_libraries(ControlWindowDataSafetyTest PRIVATE ClarityControlForTests)
 target_compile_definitions(ControlWindowDataSafetyTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME ControlWindowDataSafety COMMAND ControlWindowDataSafetyTest)
 
-# Both use the same redirected storage folders, so they must not overlap.
-set_tests_properties(LibrarySafety ControlWindowDataSafety PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 180)
+# Display processes crashing, closing, failing to start.
+add_executable(DisplayFailureTest DisplayFailureTest.cpp TestSupport.h)
+target_link_libraries(DisplayFailureTest PRIVATE ClarityControlForTests)
+add_test(NAME DisplayFailure COMMAND DisplayFailureTest)
+
+# Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers
+# to simulate that; since Qt 6.9 they have a CMake package of their own.
+find_package(Qt6 QUIET OPTIONAL_COMPONENTS GuiPrivate)
+if(TARGET Qt6::GuiPrivate)
+    add_executable(DisplayWindowTest DisplayWindowTest.cpp)
+    target_link_libraries(DisplayWindowTest PRIVATE ClarityCore Qt6::GuiPrivate Qt6::Test)
+    add_test(NAME DisplayWindow COMMAND DisplayWindowTest)
+else()
+    message(WARNING "Qt's private QtGui headers not found: skipping DisplayWindowTest")
+endif()
+
+# These share the same redirected storage folders, so they must not overlap.
+set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure PROPERTIES
+    RUN_SERIAL TRUE TIMEOUT 180
+    # On Linux, fill freed memory with garbage. Using a deleted object then
+    # crashes every time instead of occasionally; other platforms ignore this.
+    ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")

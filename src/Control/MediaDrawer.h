@@ -59,7 +59,6 @@ public:
                          VideoThumbnailGenerator* thumbnailGen,
                          SlideGroupLibrary* slideGroupLibrary,
                          QWidget* parent = nullptr);
-    ~MediaDrawer();
 
     bool isExpanded() const { return m_expanded; }
     void setExpanded(bool expanded);

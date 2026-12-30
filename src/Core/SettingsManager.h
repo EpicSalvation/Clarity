@@ -24,6 +24,7 @@ public:
     ~SettingsManager();
 
     // Screen settings
+    // An index into QGuiApplication::screens(), or -1 to choose automatically
     int outputScreenIndex() const;
     void setOutputScreenIndex(int index);
 
@@ -252,8 +253,10 @@ private:
     QSettings* m_settings;
 
     // Default values
-    static constexpr int DEFAULT_OUTPUT_SCREEN_INDEX = 0;
-    static constexpr int DEFAULT_CONFIDENCE_SCREEN_INDEX = 0;
+    // Automatic (see DisplayWindow). This used to be 0, the first screen, which
+    // is usually the operator's own: the output covered the controls.
+    static constexpr int DEFAULT_OUTPUT_SCREEN_INDEX = -1;
+    static constexpr int DEFAULT_CONFIDENCE_SCREEN_INDEX = -1;
     static constexpr int DEFAULT_CONFIDENCE_FONT_SIZE = 32;
     static constexpr int DEFAULT_TRANSITION_DURATION = 500;
     static constexpr quint16 DEFAULT_REMOTE_CONTROL_PORT = 8080;

@@ -29,7 +29,7 @@ int SettingsManager::outputScreenIndex() const
 
 void SettingsManager::setOutputScreenIndex(int index)
 {
-    if (index < 0) {
+    if (index < -1) {
         qWarning() << "SettingsManager: Invalid screen index:" << index;
         return;
     }
@@ -50,7 +50,7 @@ int SettingsManager::confidenceScreenIndex() const
 
 void SettingsManager::setConfidenceScreenIndex(int index)
 {
-    if (index < 0) {
+    if (index < -1) {
         qWarning() << "SettingsManager: Invalid screen index:" << index;
         return;
     }

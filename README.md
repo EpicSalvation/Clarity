@@ -105,6 +105,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Slide auto-advance** with per-slide and group-level timers
 - Save/load presentations (.cly format)
 - **Crash recovery** - unsaved work is backed up within seconds and offered again after a crash
+- **Display recovery** - a display that crashes is restarted with whatever the audience should be seeing
 - **Damaged library protection** - a library file that can't be read is kept, never overwritten
 
 ## Architecture
@@ -217,7 +218,8 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
    - Adjust text legibility settings as needed
 
 3. **Launch output display**: Click "Launch Output Display"
-   - Opens fullscreen on the selected monitor
+   - Opens fullscreen on a screen other than yours; choose a specific one under Settings > Display
+   - If that screen is unplugged, the output hides and comes back when the screen does
    - Automatically connects via IPC
 
 4. **Present**: Use keyboard shortcuts or click slides to navigate

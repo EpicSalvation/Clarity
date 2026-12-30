@@ -4,6 +4,59 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Display Failure Handling
+
+### Summary
+Made Clarity cope with display failures during a service: a crashed output is restarted, an unplugged projector no longer puts the slides over the operator's controls, and a dying display can no longer crash the control app.
+
+### Work Completed
+
+**Control app crash (`IpcServer`)**
+- Sending to a display that had just died removed it from the client list while the list was being looped over. Reproduced as a segmentation fault. Closing the app with a display connected could hit the same problem.
+
+- A second, older crash turned up while testing: closing the control window could crash in `MediaDrawer`'s destructor, which used the already deleted thumbnail generator.
+
+**Restarting crashed displays (`ProcessManager`, `ControlWindow`)**
+- Displays now send `closing` before a normal exit. One that vanishes without it is restarted, if it was showing. After 3 restarts within a minute Clarity gives up and says so.
+- A restarted display gets the current state, including blackout, white screen and cleared text/background.
+- Connecting any display used to re-send the slide to all of them and cancel a blackout. Now only the new display is updated.
+- A display that doesn't connect within 15 s of launch is reported. Pressing the shortcut twice no longer starts two.
+- Problems appear in a red bar at the top of the control window. It doesn't block the shortcuts.
+
+**Screens (`DisplayWindow`, new)**
+- The default is now Automatic: a screen other than the primary one. It used to be the first screen, usually the operator's own.
+- If the display's screen is missing or gets unplugged, the window hides, the operator is told, and it returns with the screen.
+- Changing the screen in Settings moves a running display.
+- Settings lists a saved screen that isn't connected instead of silently replacing it on OK.
+
+### Technical Decisions
+- **Hide instead of falling back to the primary screen**: the operator needs the controls most when the projector has just gone. The one exception is Automatic with a single screen from the start, so Clarity can be tried on a laptop.
+- **`--wait-for-own-screen`**: unplugging a projector can itself crash the output. The replacement has to be told there was a projector, or it would settle for the operator's screen.
+- **A hidden display is not restarted**: it would appear uninvited; the shortcut launches one when wanted.
+- **Window commands moved from QML to `DisplayWindow`**: visibility depends on both the operator's wish and the screen's presence, so one place decides.
+
+### Testing
+- New `DisplayFailureTest` (runs itself as a fake display that crashes on command) and `DisplayWindowTest` (simulates screens being unplugged; needs Qt's private QtGui headers and is skipped with a CMake warning without them).
+- The built app was run on two virtual screens: the output opened on the second one, was killed with `kill -9`, and came back there with the slide. The missing-screen alert was checked too.
+
+### Issues/Blockers
+- Not tested on Windows or with a real projector.
+- Existing users who never chose a screen get Automatic after updating. "Screen 1" was never stored when picked, because it equalled the default, so they are switched as well.
+- Screens are remembered by number. If Windows renumbers them, a chosen screen can point at the wrong one; Automatic is not affected.
+- With only two screens, an automatic confidence monitor still opens on the operator's screen, as before.
+- A display that freezes but stays connected is not detected.
+- Nothing stops the computer from sleeping yet. That needs a Windows API, which the project rules exclude.
+- New messages are not translated yet (es, de, fr).
+
+### Next Steps
+- Test unplugging a projector on Windows.
+- Decide on sleep prevention.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Data-Loss Fixes and Crash Recovery
 
 ### Summary

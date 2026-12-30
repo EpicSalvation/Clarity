@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "ProcessManager.h"
+#include "Core/DisplayWindow.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QDebug>
+#include <QTimer>
 
 namespace Clarity {
 
@@ -31,117 +33,120 @@ void ProcessManager::setIpcServer(IpcServer* ipcServer)
     m_ipcServer = ipcServer;
 }
 
-bool ProcessManager::launchOutput()
+bool ProcessManager::launchOutput(bool waitForOwnScreen)
 {
-    // Don't launch a duplicate if one is already connected via IPC
-    if (m_ipcServer && m_ipcServer->hasClientType("output")) {
-        qDebug() << "ProcessManager: Output client already connected, skipping launch";
-        return true;
-    }
-
-    QString execPath = getExecutablePath();
-    if (execPath.isEmpty()) {
-        qWarning() << "ProcessManager: Cannot determine executable path";
-        return false;
-    }
-
-    QStringList args;
-    args << "--output";
-
-    // Add screen index (default to 0 if no settings manager)
-    int screenIndex = 0;
-    if (m_settingsManager) {
-        screenIndex = m_settingsManager->outputScreenIndex();
-    }
-    args << "--screen" << QString::number(screenIndex);
-    qDebug() << "ProcessManager: Launching output on screen" << screenIndex;
-
-    qint64 pid = 0;
-    bool started = QProcess::startDetached(execPath, args, QString(), &pid);
-
-    if (!started) {
-        qWarning() << "ProcessManager: Failed to start detached output process";
-        return false;
-    }
-
-    m_pids["output"] = pid;
-    emit outputStarted();
-
-    qDebug() << "ProcessManager: Output display launched (detached, PID:" << pid << ")";
-    return true;
+    QStringList args{"--output", screenArgument("--screen", outputScreen())};
+    if (waitForOwnScreen)
+        args << "--wait-for-own-screen";
+    return launch("output", args);
 }
 
-bool ProcessManager::launchConfidence()
+bool ProcessManager::launchConfidence(bool waitForOwnScreen)
 {
-    // Don't launch a duplicate if one is already connected via IPC
-    if (m_ipcServer && m_ipcServer->hasClientType("confidence")) {
-        qDebug() << "ProcessManager: Confidence client already connected, skipping launch";
-        return true;
-    }
-
-    QString execPath = getExecutablePath();
-    if (execPath.isEmpty()) {
-        qWarning() << "ProcessManager: Cannot determine executable path";
-        return false;
-    }
-
-    QStringList args;
-    args << "--confidence";
-
-    // Add screen index (default to 0 if no settings manager)
-    int screenIndex = 0;
-    if (m_settingsManager) {
-        screenIndex = m_settingsManager->confidenceScreenIndex();
-    }
-    args << "--screen" << QString::number(screenIndex);
-    qDebug() << "ProcessManager: Launching confidence on screen" << screenIndex;
-
-    qint64 pid = 0;
-    bool started = QProcess::startDetached(execPath, args, QString(), &pid);
-
-    if (!started) {
-        qWarning() << "ProcessManager: Failed to start detached confidence process";
-        return false;
-    }
-
-    m_pids["confidence"] = pid;
-    emit confidenceStarted();
-
-    qDebug() << "ProcessManager: Confidence monitor launched (detached, PID:" << pid << ")";
-    return true;
+    const int screen = m_settingsManager ? m_settingsManager->confidenceScreenIndex()
+                                         : DisplayWindow::AUTOMATIC;
+    // It is told about the output's screen so it can stay off it
+    QStringList args{"--confidence", screenArgument("--screen", screen),
+                     screenArgument("--output-screen", outputScreen())};
+    if (waitForOwnScreen)
+        args << "--wait-for-own-screen";
+    return launch("confidence", args);
 }
 
 bool ProcessManager::launchNdi()
 {
+    return launch("ndi", {"--ndi"});
+}
+
+int ProcessManager::outputScreen() const
+{
+    return m_settingsManager ? m_settingsManager->outputScreenIndex()
+                             : DisplayWindow::AUTOMATIC;
+}
+
+QString ProcessManager::screenArgument(const QString& option, int screen)
+{
+    // One argument with '=', because "automatic" is -1 and a separate "-1"
+    // could be mistaken for an option
+    return option + '=' + QString::number(screen);
+}
+
+bool ProcessManager::launch(const QString& clientType, const QStringList& args)
+{
     // Don't launch a duplicate if one is already connected via IPC
-    if (m_ipcServer && m_ipcServer->hasClientType("ndi")) {
-        qDebug() << "ProcessManager: NDI client already connected, skipping launch";
+    if (m_ipcServer && m_ipcServer->hasClientType(clientType)) {
+        qDebug() << "ProcessManager:" << clientType << "already connected, skipping launch";
+        return true;
+    }
+    // ...or is still starting up. Without this, pressing the shortcut again
+    // because nothing has appeared yet starts a second one.
+    if (m_starting.contains(clientType)) {
+        qDebug() << "ProcessManager:" << clientType << "already starting, skipping launch";
         return true;
     }
 
-    QString execPath = getExecutablePath();
+    const QString execPath = getExecutablePath();
     if (execPath.isEmpty()) {
         qWarning() << "ProcessManager: Cannot determine executable path";
+        emit launchFailed(clientType);
         return false;
     }
 
-    QStringList args;
-    args << "--ndi";
-    qDebug() << "ProcessManager: Launching NDI output";
-
+    qDebug() << "ProcessManager: Launching" << clientType << args;
     qint64 pid = 0;
-    bool started = QProcess::startDetached(execPath, args, QString(), &pid);
-
-    if (!started) {
-        qWarning() << "ProcessManager: Failed to start detached NDI process";
+    if (!QProcess::startDetached(execPath, args, QString(), &pid)) {
+        qWarning() << "ProcessManager: Failed to start detached process for" << clientType;
+        emit launchFailed(clientType);
         return false;
     }
+    m_pids[clientType] = pid;
+    qDebug() << "ProcessManager:" << clientType << "launched (detached, PID:" << pid << ")";
 
-    m_pids["ndi"] = pid;
-    emit ndiStarted();
-
-    qDebug() << "ProcessManager: NDI output launched (detached, PID:" << pid << ")";
+    // Starting the process proves little: it may die before it can show
+    // anything, and detached processes don't report back. Only its IPC
+    // connection shows that it works, so wait for that (see displayConnected()).
+    QTimer* timeout = new QTimer(this);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, this, [this, clientType] {
+        qWarning() << "ProcessManager:" << clientType << "didn't connect after launch";
+        displayConnected(clientType);   // no longer "starting": allow another try
+        emit launchFailed(clientType);
+    });
+    timeout->start(CONNECT_TIMEOUT_MS);
+    m_starting.insert(clientType, timeout);
     return true;
+}
+
+void ProcessManager::displayConnected(const QString& clientType)
+{
+    if (QTimer* timeout = m_starting.take(clientType)) {
+        timeout->stop();
+        timeout->deleteLater();
+    }
+}
+
+bool ProcessManager::restartAfterCrash(const QString& clientType, bool waitForOwnScreen)
+{
+    // Forget old restarts: two crashes an hour apart are not a crash loop
+    QList<QDateTime>& restarts = m_restarts[clientType];
+    const QDateTime now = QDateTime::currentDateTime();
+    while (!restarts.isEmpty() && restarts.first().secsTo(now) > RESTART_WINDOW_S)
+        restarts.removeFirst();
+
+    if (restarts.size() >= MAX_RESTARTS) {
+        qCritical() << "ProcessManager:" << clientType << "keeps crashing, giving up";
+        restarts.clear();   // the operator can still launch it by hand
+        return false;
+    }
+    restarts.append(now);
+
+    if (clientType == "output")
+        return launchOutput(waitForOwnScreen);
+    if (clientType == "confidence")
+        return launchConfidence(waitForOwnScreen);
+    if (clientType == "ndi")
+        return launchNdi();
+    return false;
 }
 
 void ProcessManager::quitAll()

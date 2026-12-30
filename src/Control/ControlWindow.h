@@ -38,6 +38,7 @@
 #include <QLabel>
 #include <QShortcut>
 #include <QToolBar>
+#include <QMap>
 #include <QTimer>
 
 namespace Clarity {
@@ -176,6 +177,11 @@ private slots:
     void onClientDisconnected(QLocalSocket* client);
     void onMessageReceived(QLocalSocket* client, const QJsonObject& message);
 
+    // Display failures
+    void onDisplayLost(const QString& clientType);
+    void onDisplayLaunchFailed(const QString& clientType);
+    void sendScreenSettings();
+
 private:
     void setupUI();
     void setupShortcuts();
@@ -183,6 +189,15 @@ private:
     void initializeBibleDatabase();
     void updateUI();
     void broadcastCurrentSlide();
+    void sendCurrentStateTo(const QString& clientType);
+    QJsonObject outputMessageForCurrentSlide() const;
+    QJsonObject confidenceMessageForCurrentSlide() const;
+    QJsonObject whiteScreenMessage() const;
+    QColor clearedBackgroundColor() const;
+    void onScreenStatus(const QJsonObject& status);
+    void showDisplayAlert(const QString& clientType, const QString& text, int hideAfterMs = 0);
+    void clearDisplayAlert(const QString& clientType);
+    static QString displayName(const QString& clientType);
     void updateWindowTitle();
     bool promptSaveIfDirty();
     bool writePresentation(const QString& filePath);  ///< Save to filePath and make it the current file
@@ -274,6 +289,14 @@ private:
     bool m_outputVisible = false;       ///< Whether output display is visible (not just connected)
     bool m_confidenceVisible = false;   ///< Whether confidence monitor is visible (not just connected)
     bool m_ndiVisible = false;          ///< Whether NDI output is running
+
+    // Display failures
+    QToolBar* m_alertBar = nullptr;            ///< Red bar across the top, hidden while all is well
+    QLabel* m_alertLabel = nullptr;
+    QMap<QString, QString> m_displayAlerts;    ///< Current alert per display type
+    QSet<QString> m_restartingDisplays;        ///< Relaunched after a crash, not back yet
+    QSet<QString> m_displaysWithOwnScreen;     ///< Have used a screen other than the operator's
+    QSet<QString> m_displaysWithoutScreen;     ///< Running, but their screen isn't connected
 
     // Media drawer state
     int m_drawerExpandedHeight = 200;  ///< Remembered drawer height when expanded

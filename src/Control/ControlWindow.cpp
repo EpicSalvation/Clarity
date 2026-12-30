@@ -167,6 +167,15 @@ ControlWindow::ControlWindow(QWidget* parent)
     connect(m_ipcServer, &IpcServer::clientDisconnected, this, &ControlWindow::onClientDisconnected);
     connect(m_ipcServer, &IpcServer::messageReceived, this, &ControlWindow::onMessageReceived);
 
+    // Notice displays that crash, don't start, or need to move
+    connect(m_ipcServer, &IpcServer::clientLost, this, &ControlWindow::onDisplayLost);
+    connect(m_processManager, &ProcessManager::launchFailed,
+            this, &ControlWindow::onDisplayLaunchFailed);
+    connect(m_settingsManager, &SettingsManager::outputScreenIndexChanged,
+            this, &ControlWindow::sendScreenSettings);
+    connect(m_settingsManager, &SettingsManager::confidenceScreenIndexChanged,
+            this, &ControlWindow::sendScreenSettings);
+
     // Start remote control server if enabled
     if (m_settingsManager->remoteControlEnabled()) {
         m_remoteServer->setPort(m_settingsManager->remoteControlPort());
@@ -744,6 +753,30 @@ void ControlWindow::setupUI()
     connect(m_livePreviewPanel, &LivePreviewPanel::timerPauseClicked, this, &ControlWindow::onPauseTimer);
     connect(m_livePreviewPanel, &LivePreviewPanel::timerResetClicked, this, &ControlWindow::onResetTimer);
 
+    // Display alert: a red bar across the top of the window. A message box would
+    // block the slide shortcuts in the middle of a service, and the status bar
+    // is too easy to miss when the audience has just lost the picture.
+    m_alertBar = new QToolBar(tr("Display Alert"), this);
+    m_alertBar->setObjectName("displayAlert");
+    m_alertBar->setMovable(false);
+    m_alertBar->toggleViewAction()->setVisible(false);   // not a user-managed toolbar
+    m_alertBar->setStyleSheet(QString("QToolBar { background: %1; border: none; padding: 4px; }"
+                                      "QToolBar QLabel, QToolBar QToolButton { color: white;"
+                                      " font-weight: bold; }")
+                                  .arg(QColor("#b91c1c").name()));
+    m_alertLabel = new QLabel(m_alertBar);
+    m_alertLabel->setObjectName("displayAlertText");
+    m_alertLabel->setWordWrap(true);
+    m_alertLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_alertBar->addWidget(m_alertLabel);
+    m_alertBar->addAction(tr("Dismiss"), this, [this] {
+        m_displayAlerts.clear();
+        m_alertBar->hide();
+    });
+    addToolBarBreak(Qt::TopToolBarArea);
+    addToolBar(Qt::TopToolBarArea, m_alertBar);
+    m_alertBar->hide();
+
     // Status bar
     m_statusLabel = new QLabel(tr("Ready"), this);
     statusBar()->addWidget(m_statusLabel);
@@ -940,53 +973,13 @@ void ControlWindow::broadcastCurrentSlide()
     // Update live preview panel with current and next slides
     m_livePreviewPanel->setSlides(currentSlide, nextSlide, currentIndex, totalSlides);
 
-    // Send standard slideData message to output displays
-    QJsonObject outputMessage;
-    outputMessage["type"] = "slideData";
-    outputMessage["index"] = currentIndex;
-    outputMessage["slide"] = currentSlide.toJson();
-
-    // Include transition settings (per-slide override or global default)
-    QString transitionType = currentSlide.transitionType();
-    if (transitionType.isEmpty()) {
-        transitionType = m_settingsManager->transitionType();
-    }
-    outputMessage["transitionType"] = transitionType;
-
-    int transitionDuration = currentSlide.transitionDuration();
-    if (transitionDuration < 0) {
-        transitionDuration = m_settingsManager->transitionDuration();
-    }
-    outputMessage["transitionDuration"] = transitionDuration;
-
-    // Include red letter color for scripture slides with red letter markup
-    outputMessage["redLetterColor"] = m_settingsManager->redLetterColor();
-
+    // Send the slide to the output displays
+    const QJsonObject outputMessage = outputMessageForCurrentSlide();
     m_ipcServer->sendToClientType("output", outputMessage);
     m_ipcServer->sendToClientType("ndi", outputMessage);
 
-    // Send enhanced confidenceData message to confidence monitors
-    QJsonObject confidenceMessage;
-    confidenceMessage["type"] = "confidenceData";
-    confidenceMessage["currentIndex"] = currentIndex;
-    confidenceMessage["totalSlides"] = presentation->slideCount();
-    confidenceMessage["currentSlide"] = currentSlide.toJson();
-
-    // Add next slide if available
-    if (currentIndex < presentation->slideCount() - 1) {
-        confidenceMessage["nextSlide"] = presentation->resolvedSlideAt(currentIndex + 1).toJson();
-    }
-
-    // Add item info for confidence monitor
     PresentationItem* currentItem = presentation->currentItem();
     if (currentItem) {
-        QJsonObject itemInfo;
-        itemInfo["itemType"] = currentItem->typeName();
-        itemInfo["itemName"] = currentItem->displayName();
-        itemInfo["slideInItem"] = presentation->currentSlideInItem();
-        itemInfo["slidesInItem"] = presentation->slidesInCurrentItem();
-        confidenceMessage["itemInfo"] = itemInfo;
-
         // Record song usage for CCLI reporting (only once per song per session)
         if (currentItem->type() == PresentationItem::SongItemType &&
             m_settingsManager->usageTrackingEnabled()) {
@@ -1009,13 +1002,114 @@ void ControlWindow::broadcastCurrentSlide()
         }
     }
 
-    m_ipcServer->sendToClientType("confidence", confidenceMessage);
+    // Send the enhanced version (next slide, position, notes) to confidence monitors
+    m_ipcServer->sendToClientType("confidence", confidenceMessageForCurrentSlide());
 
     // Update remote control clients
     updateRemoteServer();
 
     // Start auto-advance timer for the new slide
     startAutoAdvanceForCurrentSlide();
+}
+
+QJsonObject ControlWindow::outputMessageForCurrentSlide() const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    const int currentIndex = presentation->currentSlideIndex();
+    const Slide currentSlide = presentation->resolvedSlideAt(currentIndex);
+
+    QJsonObject outputMessage;
+    outputMessage["type"] = "slideData";
+    outputMessage["index"] = currentIndex;
+    outputMessage["slide"] = currentSlide.toJson();
+
+    // Include transition settings (per-slide override or global default)
+    QString transitionType = currentSlide.transitionType();
+    if (transitionType.isEmpty()) {
+        transitionType = m_settingsManager->transitionType();
+    }
+    outputMessage["transitionType"] = transitionType;
+
+    int transitionDuration = currentSlide.transitionDuration();
+    if (transitionDuration < 0) {
+        transitionDuration = m_settingsManager->transitionDuration();
+    }
+    outputMessage["transitionDuration"] = transitionDuration;
+
+    // Include red letter color for scripture slides with red letter markup
+    outputMessage["redLetterColor"] = m_settingsManager->redLetterColor();
+    return outputMessage;
+}
+
+QJsonObject ControlWindow::confidenceMessageForCurrentSlide() const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    const int currentIndex = presentation->currentSlideIndex();
+    const Slide currentSlide = presentation->resolvedSlideAt(currentIndex);
+
+    QJsonObject confidenceMessage;
+    confidenceMessage["type"] = "confidenceData";
+    confidenceMessage["currentIndex"] = currentIndex;
+    confidenceMessage["totalSlides"] = presentation->slideCount();
+    confidenceMessage["currentSlide"] = currentSlide.toJson();
+
+    // Add next slide if available
+    if (currentIndex < presentation->slideCount() - 1) {
+        confidenceMessage["nextSlide"] = presentation->resolvedSlideAt(currentIndex + 1).toJson();
+    }
+
+    // Add item info for confidence monitor
+    PresentationItem* currentItem = presentation->currentItem();
+    if (currentItem) {
+        QJsonObject itemInfo;
+        itemInfo["itemType"] = currentItem->typeName();
+        itemInfo["itemName"] = currentItem->displayName();
+        itemInfo["slideInItem"] = presentation->currentSlideInItem();
+        itemInfo["slidesInItem"] = presentation->slidesInCurrentItem();
+        confidenceMessage["itemInfo"] = itemInfo;
+    }
+    return confidenceMessage;
+}
+
+void ControlWindow::sendCurrentStateTo(const QString& clientType)
+{
+    // For a display that has just connected, possibly after a crash. It must
+    // show what the other displays show, which is not always the slide: the
+    // operator may have blacked the screen out. Sending only to this display,
+    // rather than calling broadcastCurrentSlide(), leaves that choice intact
+    // and doesn't disturb displays that are already running.
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!presentation || presentation->slideCount() == 0)
+        return;
+
+    if (m_isBlackout) {
+        m_ipcServer->sendToClientType(clientType, {{"type", "clearOutput"}});
+        return;
+    }
+    if (clientType == "confidence") {
+        // White screen and cleared text/background only apply to the audience
+        m_ipcServer->sendToClientType(clientType, confidenceMessageForCurrentSlide());
+        return;
+    }
+    if (m_isWhiteout) {
+        m_ipcServer->sendToClientType(clientType, whiteScreenMessage());
+        return;
+    }
+
+    // Show it at once: the audience has already seen this slide fade in
+    QJsonObject slideMessage = outputMessageForCurrentSlide();
+    slideMessage["transitionType"] = "cut";
+    m_ipcServer->sendToClientType(clientType, slideMessage);
+    if (m_isTextCleared) {
+        m_ipcServer->sendToClientType(clientType, {{"type", "clearText"}});
+    } else if (m_isBackgroundCleared) {
+        m_ipcServer->sendToClientType(clientType,
+            {{"type", "clearBackground"}, {"backgroundColor", clearedBackgroundColor().name()}});
+    }
+
+    // The countdown stopped if the output went away
+    if (clientType == "output")
+        startAutoAdvanceForCurrentSlide();
 }
 
 void ControlWindow::onPrevSlide()
@@ -1082,6 +1176,15 @@ void ControlWindow::onClientDisconnected(QLocalSocket* client)
 {
     Q_UNUSED(client);
     m_statusLabel->setText(tr("IPC Server: Client disconnected"));
+
+    // A display closed while waiting for its screen won't appear any more
+    const QSet<QString> waiting = m_displaysWithoutScreen;
+    for (const QString& clientType : waiting) {
+        if (!m_ipcServer->hasClientType(clientType)) {
+            m_displaysWithoutScreen.remove(clientType);
+            clearDisplayAlert(clientType);
+        }
+    }
     updatePreviewStates();
 }
 
@@ -1095,20 +1198,29 @@ void ControlWindow::onMessageReceived(QLocalSocket* client, const QJsonObject& m
         QString clientType = message["clientType"].toString();
         qDebug() << "ControlWindow: Client identified as:" << clientType;
 
-        // Send current slide to newly identified client
-        if (clientType == "output") {
+        if (clientType == "output")
             m_outputVisible = true;
-            QTimer::singleShot(100, this, &ControlWindow::broadcastCurrentSlide);
-        } else if (clientType == "confidence") {
+        else if (clientType == "confidence")
             m_confidenceVisible = true;
-            QTimer::singleShot(100, this, &ControlWindow::broadcastCurrentSlide);
-        } else if (clientType == "ndi") {
+        else if (clientType == "ndi")
             m_ndiVisible = true;
-            QTimer::singleShot(100, this, &ControlWindow::broadcastCurrentSlide);
+
+        // Give the display a moment to finish loading before the first slide
+        QTimer::singleShot(100, this, [this, clientType] { sendCurrentStateTo(clientType); });
+
+        m_processManager->displayConnected(clientType);
+        if (m_restartingDisplays.remove(clientType)) {
+            showDisplayAlert(clientType,
+                             tr("%1 stopped unexpectedly and was restarted.")
+                                 .arg(displayName(clientType)), 15000);
+        } else {
+            clearDisplayAlert(clientType);   // e.g. "didn't start", if it was just slow
         }
 
         // Update preview borders to reflect new connection state
         updatePreviewStates();
+    } else if (type == "screenStatus") {
+        onScreenStatus(message);
     }
 }
 
@@ -1166,6 +1278,119 @@ void ControlWindow::markClean()
         m_isDirty = false;
         updateWindowTitle();
     }
+}
+
+QString ControlWindow::displayName(const QString& clientType)
+{
+    if (clientType == "output")
+        return tr("The output display");
+    if (clientType == "confidence")
+        return tr("The confidence monitor");
+    return tr("The NDI output");
+}
+
+void ControlWindow::showDisplayAlert(const QString& clientType, const QString& text, int hideAfterMs)
+{
+    m_displayAlerts[clientType] = text;
+    m_alertLabel->setText(QStringList(m_displayAlerts.values()).join('\n'));
+    m_alertBar->show();
+
+    if (hideAfterMs > 0) {
+        QTimer::singleShot(hideAfterMs, this, [this, clientType, text] {
+            // Something newer may have replaced it in the meantime
+            if (m_displayAlerts.value(clientType) == text)
+                clearDisplayAlert(clientType);
+        });
+    }
+}
+
+void ControlWindow::clearDisplayAlert(const QString& clientType)
+{
+    m_displayAlerts.remove(clientType);
+    m_alertLabel->setText(QStringList(m_displayAlerts.values()).join('\n'));
+    m_alertBar->setVisible(!m_displayAlerts.isEmpty());
+}
+
+void ControlWindow::onDisplayLost(const QString& clientType)
+{
+    // This runs before updatePreviewStates() marks the display as gone, so
+    // these still say what the audience was seeing until a moment ago.
+    const bool wasVisible = clientType == "output" ? m_outputVisible
+                          : clientType == "confidence" ? m_confidenceVisible
+                          : m_ndiVisible;
+    const bool wasWaiting = m_displaysWithoutScreen.remove(clientType);
+    if (!wasVisible && !wasWaiting) {
+        // Hidden on purpose. A new one would appear on screen uninvited, and
+        // the shortcut that would have shown it again launches one anyway.
+        return;
+    }
+
+    // Queued because this can be called from inside a send to the displays
+    QTimer::singleShot(0, this, [this, clientType] {
+        m_restartingDisplays.insert(clientType);
+        showDisplayAlert(clientType, tr("%1 stopped unexpectedly. Restarting it...")
+                                         .arg(displayName(clientType)));
+        if (!m_processManager->restartAfterCrash(clientType,
+                                                 m_displaysWithOwnScreen.contains(clientType))) {
+            m_restartingDisplays.remove(clientType);
+            showDisplayAlert(clientType,
+                             tr("%1 keeps stopping, so it was not restarted. Try a different "
+                                "slide, then launch it again.").arg(displayName(clientType)));
+        }
+    });
+}
+
+void ControlWindow::onDisplayLaunchFailed(const QString& clientType)
+{
+    m_restartingDisplays.remove(clientType);
+    showDisplayAlert(clientType, tr("%1 didn't start. Try launching it again.")
+                                     .arg(displayName(clientType)));
+}
+
+void ControlWindow::onScreenStatus(const QJsonObject& status)
+{
+    const QString clientType = status["clientType"].toString();
+    const bool visible = status["visible"].toBool();
+
+    // Remembered here because the display itself forgets when it crashes
+    if (status["ownScreen"].toBool())
+        m_displaysWithOwnScreen.insert(clientType);
+    else
+        m_displaysWithOwnScreen.remove(clientType);
+
+    if (!status["available"].toBool()) {
+        m_displaysWithoutScreen.insert(clientType);
+        showDisplayAlert(clientType,
+                         tr("%1 can't be shown because its screen isn't connected. It will appear "
+                            "when the screen is back, or choose another one under Settings > Display.")
+                             .arg(displayName(clientType)));
+    } else if (m_displaysWithoutScreen.remove(clientType)) {
+        clearDisplayAlert(clientType);
+    }
+
+    if (clientType == "confidence") {
+        m_confidenceVisible = visible;
+    } else if (clientType == "output" && m_outputVisible != visible) {
+        m_outputVisible = visible;
+        // Don't advance through slides nobody can see
+        if (visible)
+            startAutoAdvanceForCurrentSlide();
+        else
+            m_autoAdvanceTimer->stop();
+    }
+    updatePreviewStates();
+}
+
+void ControlWindow::sendScreenSettings()
+{
+    // Displays get their screen when launched. This moves running ones too, so
+    // a wrong screen can be fixed without closing the output.
+    const int outputScreen = m_settingsManager->outputScreenIndex();
+    m_ipcServer->sendToClientType("output", {{"type", "setScreen"}, {"screen", outputScreen}});
+    m_ipcServer->sendToClientType("confidence",
+        {{"type", "setScreen"},
+         {"screen", m_settingsManager->confidenceScreenIndex()},
+         {"avoid", outputScreen}});
 }
 
 void ControlWindow::updatePreviewStates()
@@ -3457,6 +3682,44 @@ void ControlWindow::blackScreen()
     onClearOutput();
 }
 
+QJsonObject ControlWindow::whiteScreenMessage() const
+{
+    // We'll create a temporary white slide to display
+    QJsonObject message;
+    message["type"] = "slideData";
+    message["index"] = -1;  // Special index indicating temporary slide
+
+    QJsonObject slideJson;
+    slideJson["text"] = "";
+    slideJson["backgroundColor"] = "#ffffff";
+    slideJson["textColor"] = "#000000";
+    slideJson["fontFamily"] = "Arial";
+    slideJson["fontSize"] = 48;
+
+    message["slide"] = slideJson;
+    message["transitionType"] = "cut";  // Instant switch to white
+    message["transitionDuration"] = 0;
+    return message;
+}
+
+QColor ControlWindow::clearedBackgroundColor() const
+{
+    // Determine background color based on text luminance:
+    // Light text → black background, dark text → white background
+    Presentation* presentation = m_presentationModel->presentation();
+    QColor bgColor("#000000");
+    if (presentation && presentation->slideCount() > 0) {
+        Slide currentSlide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
+        QColor textColor = currentSlide.textColor();
+        // Relative luminance formula (ITU-R BT.709)
+        double luminance = 0.2126 * textColor.redF()
+                         + 0.7152 * textColor.greenF()
+                         + 0.0722 * textColor.blueF();
+        bgColor = (luminance > 0.5) ? QColor("#000000") : QColor("#ffffff");
+    }
+    return bgColor;
+}
+
 void ControlWindow::whiteScreen()
 {
     if (!m_hasPresentation) return;
@@ -3484,22 +3747,7 @@ void ControlWindow::whiteScreen()
     m_autoAdvanceTimer->stop();
 
     // Send a white screen command to displays
-    // We'll create a temporary white slide to display
-    QJsonObject message;
-    message["type"] = "slideData";
-    message["index"] = -1;  // Special index indicating temporary slide
-
-    QJsonObject slideJson;
-    slideJson["text"] = "";
-    slideJson["backgroundColor"] = "#ffffff";
-    slideJson["textColor"] = "#000000";
-    slideJson["fontFamily"] = "Arial";
-    slideJson["fontSize"] = 48;
-
-    message["slide"] = slideJson;
-    message["transitionType"] = "cut";  // Instant switch to white
-    message["transitionDuration"] = 0;
-
+    const QJsonObject message = whiteScreenMessage();
     m_ipcServer->sendToClientType("output", message);
     m_ipcServer->sendToClientType("ndi", message);
 
@@ -3578,19 +3826,8 @@ void ControlWindow::clearBackground()
     // Stop auto-advance timer
     m_autoAdvanceTimer->stop();
 
-    // Determine background color based on text luminance:
-    // Light text → black background, dark text → white background
     Presentation* presentation = m_presentationModel->presentation();
-    QColor bgColor("#000000");
-    if (presentation && presentation->slideCount() > 0) {
-        Slide currentSlide = presentation->resolvedSlideAt(presentation->currentSlideIndex());
-        QColor textColor = currentSlide.textColor();
-        // Relative luminance formula (ITU-R BT.709)
-        double luminance = 0.2126 * textColor.redF()
-                         + 0.7152 * textColor.greenF()
-                         + 0.0722 * textColor.blueF();
-        bgColor = (luminance > 0.5) ? QColor("#000000") : QColor("#ffffff");
-    }
+    const QColor bgColor = clearedBackgroundColor();
 
     // Send clear background command with computed color
     QJsonObject message;

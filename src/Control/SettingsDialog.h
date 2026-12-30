@@ -71,6 +71,8 @@ private:
     void setupUI();
     void createGeneralPage();
     void createDisplayPage();
+    static void fillScreenComboBox(QComboBox* comboBox, const QString& automaticText);
+    static void selectScreen(QComboBox* comboBox, int screenIndex);
     void createRemoteControlPage();
     void createBiblePage();
     void createCopyrightPage();

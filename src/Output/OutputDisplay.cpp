@@ -128,10 +128,8 @@ void OutputDisplay::onMessageReceived(const QJsonObject& message)
     } else if (type == "clearBackground") {
         QString bgColor = message["backgroundColor"].toString("#000000");
         clearBackgroundOnly(QColor(bgColor));
-    } else if (type == "toggleFullscreen") {
-        emit toggleFullscreen();
-    } else if (type == "toggleVisibility") {
-        emit toggleVisibility();
+    } else if (type == "toggleFullscreen" || type == "toggleVisibility" || type == "setScreen") {
+        // About the window, not its content: handled by DisplayWindow
     } else if (type == "quit") {
         qDebug() << "OutputDisplay: Received quit command, shutting down";
         QCoreApplication::quit();

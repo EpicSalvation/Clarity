@@ -152,8 +152,8 @@ void ConfidenceDisplay::onMessageReceived(const QJsonObject& message)
         m_autoAdvanceRemaining = message["remainingSeconds"].toInt(0);
         m_autoAdvanceTotal = message["totalDuration"].toInt(0);
         emit autoAdvanceChanged();
-    } else if (type == "toggleVisibility") {
-        emit toggleVisibility();
+    } else if (type == "toggleVisibility" || type == "setScreen") {
+        // About the window, not its content: handled by DisplayWindow
     } else if (type == "quit") {
         qDebug() << "ConfidenceDisplay: Received quit command, shutting down";
         QCoreApplication::quit();

@@ -79,6 +79,8 @@ add_library(ClarityCore STATIC
     src/Core/JsonLibraryFile.cpp
     src/Core/RecoveryStore.h
     src/Core/RecoveryStore.cpp
+    src/Core/DisplayWindow.h
+    src/Core/DisplayWindow.cpp
     src/Core/Song.h
     src/Core/Song.cpp
     src/Core/SongLibrary.h
