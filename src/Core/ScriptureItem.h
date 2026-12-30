@@ -95,6 +95,10 @@ public:
     bool includeHeaderSlide() const { return m_includeHeaderSlide; }
     void setIncludeHeaderSlide(bool include);
 
+    /// True if the verses can't be shown because the translation isn't
+    /// installed. Only happens with files of older versions, see m_verses.
+    bool isTranslationMissing() const;
+
     // JSON serialization
     QJsonObject toJson() const override;
 
@@ -108,6 +112,12 @@ public:
     static ScriptureItem* fromJson(const QJsonObject& json, BibleDatabase* database, SettingsManager* settings = nullptr);
 
 private:
+    const QList<BibleVerse>& verses() const;
+
+    /// The passage, once it was looked up. Saved with the presentation, so that
+    /// it shows the same words on a computer without this translation.
+    mutable QList<BibleVerse> m_verses;
+
     QString m_reference;
     QString m_translation;
     BibleDatabase* m_bibleDatabase;

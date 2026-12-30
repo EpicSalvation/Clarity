@@ -415,6 +415,19 @@ Slides of songs and scripture are regenerated from the library. What the user ch
 
 ---
 
+### What a Saved Presentation Carries
+
+A `.cly` must show the same service on another computer. IDs and paths mean nothing there, so never save one without what is needed to check it.
+
+- **Songs**: `"songId"` plus `"song"`, a copy of the song. `SongLibrary::findSaved()` decides on opening whether the library has it: the same `uid` (then the library's version is shown, with later edits), or identical title and lyrics. Otherwise the copy is shown. Use `SongItem::song()`, never `getSong(songId())`.
+- **Scripture**: `"translation"` plus `"verses"`, the text. The database is only asked if there are no verses yet.
+- **Videos**: `"backgroundVideoPath"` plus a top-level `"videos"` object, path → fingerprint (`SavedVideos`). Anything that stores a video path must use that key.
+- **Images** are embedded.
+
+Files of older versions have none of these additions. Open every `.cly` through `ControlWindow::loadPresentation()`.
+
+---
+
 ### File Format Specification
 
 #### File Extension

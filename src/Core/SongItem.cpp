@@ -34,16 +34,13 @@ SongItem::SongItem(int songId, SongLibrary* library, QObject* parent)
                 this, &SongItem::onSongUpdated);
         connect(m_songLibrary, &SongLibrary::songRemoved,
                 this, &SongItem::onSongRemoved);
+        refreshCopy();
     }
 }
 
 QString SongItem::displayName() const
 {
-    if (!m_songLibrary) {
-        return tr("Song (no library)");
-    }
-
-    Song s = m_songLibrary->getSong(m_songId);
+    Song s = song();
     if (s.title().isEmpty()) {
         return tr("Song (not found)");
     }
@@ -53,26 +50,19 @@ QString SongItem::displayName() const
 
 QString SongItem::displaySubtitle() const
 {
-    if (!m_songLibrary) {
-        return QString();
-    }
-
-    Song s = m_songLibrary->getSong(m_songId);
-    if (!s.author().isEmpty()) {
-        return tr("by %1").arg(s.author());
-    }
-
-    return QString();
+    const Song s = song();
+    QStringList lines;
+    if (!s.author().isEmpty())
+        lines << tr("by %1").arg(s.author());
+    // Explains why editing a song of that name in the library changes nothing
+    if (!s.title().isEmpty() && !isInLibrary())
+        lines << tr("Saved in this presentation, not in your song library");
+    return lines.join('\n');
 }
 
 QList<Slide> SongItem::generateSlides() const
 {
-    if (!m_songLibrary) {
-        Slide errorSlide(tr("Song library not available"));
-        return QList<Slide>() << errorSlide;
-    }
-
-    Song s = m_songLibrary->getSong(m_songId);
+    Song s = song();
     if (s.title().isEmpty()) {
         Slide errorSlide(tr("Song not found (ID: %1)").arg(m_songId));
         return QList<Slide>() << errorSlide;
@@ -132,6 +122,7 @@ void SongItem::setSongId(int songId)
 {
     if (m_songId != songId) {
         m_songId = songId;
+        refreshCopy();
         invalidateSlideCache();
         emit itemChanged();
     }
@@ -153,6 +144,7 @@ void SongItem::setSongLibrary(SongLibrary* library)
                     this, &SongItem::onSongUpdated);
             connect(m_songLibrary, &SongLibrary::songRemoved,
                     this, &SongItem::onSongRemoved);
+            refreshCopy();
         }
 
         invalidateSlideCache();
@@ -162,18 +154,41 @@ void SongItem::setSongLibrary(SongLibrary* library)
 
 bool SongItem::songExists() const
 {
-    if (!m_songLibrary) {
-        return false;
+    return !song().title().isEmpty();
+}
+
+bool SongItem::isInLibrary() const
+{
+    return m_songLibrary && m_songLibrary->indexOf(m_songId) >= 0;
+}
+
+void SongItem::refreshCopy()
+{
+    if (!isInLibrary())
+        return;
+    m_copy = m_songLibrary->getSong(m_songId);
+    // Belongs to the library, and would grow the file
+    m_copy.clearUsageHistory();
+    m_copy.setLastUsed(QDateTime());
+}
+
+void SongItem::validateSectionOrder()
+{
+    if (!songExists())
+        return;   // nothing to compare with
+    const int count = song().sectionCount();
+    for (int section : std::as_const(m_sectionOrder)) {
+        if (section < 0 || section >= count) {
+            m_sectionOrder.clear();
+            m_hasCustomSectionOrder = false;
+            return;
+        }
     }
-    return !m_songLibrary->getSong(m_songId).title().isEmpty();
 }
 
 Song SongItem::song() const
 {
-    if (!m_songLibrary) {
-        return Song();
-    }
-    return m_songLibrary->getSong(m_songId);
+    return isInLibrary() ? m_songLibrary->getSong(m_songId) : m_copy;
 }
 
 void SongItem::setIncludeTitleSlide(bool include)
@@ -363,6 +378,12 @@ QJsonObject SongItem::toJson() const
 {
     QJsonObject json = baseToJson();
     json["songId"] = m_songId;
+    if (!m_copy.title().isEmpty()) {
+        QJsonObject copy = m_copy.toJson();
+        copy.remove("id");   // means nothing outside the library
+        copy.remove("addedDate");
+        json["song"] = copy;
+    }
     json["includeTitleSlide"] = m_includeTitleSlide;
     json["includeSectionLabels"] = m_includeSectionLabels;
     json["maxLinesPerSlide"] = m_maxLinesPerSlide;
@@ -387,7 +408,13 @@ SongItem* SongItem::fromJson(const QJsonObject& json, SongLibrary* library, Sett
 
     SongItem* item = new SongItem();
     item->applyBaseJson(json);
-    item->m_songId = json["songId"].toInt(-1);
+    item->m_copy = Song::fromJson(json["song"].toObject());
+    // Files of older versions have no copy. All there is then is the number,
+    // which is only right on the computer where the file was made.
+    if (item->m_copy.title().isEmpty())
+        item->m_songId = json["songId"].toInt(-1);
+    else
+        item->m_songId = library ? library->findSaved(item->m_copy) : -1;
     item->m_includeTitleSlide = json["includeTitleSlide"].toBool(true);
     item->m_includeSectionLabels = json["includeSectionLabels"].toBool(false);
     item->m_maxLinesPerSlide = json["maxLinesPerSlide"].toInt(0);
@@ -404,6 +431,7 @@ SongItem* SongItem::fromJson(const QJsonObject& json, SongLibrary* library, Sett
 
     // Set library (which also connects signals)
     item->setSongLibrary(library);
+    item->validateSectionOrder();
 
     return item;
 }
@@ -411,24 +439,8 @@ SongItem* SongItem::fromJson(const QJsonObject& json, SongLibrary* library, Sett
 void SongItem::onSongUpdated(int id)
 {
     if (id == m_songId) {
-        // Validate section order against current section count
-        if (m_hasCustomSectionOrder) {
-            Song s = song();
-            int count = s.sectionCount();
-            bool valid = true;
-            for (int idx : m_sectionOrder) {
-                if (idx < 0 || idx >= count) {
-                    valid = false;
-                    break;
-                }
-            }
-            if (!valid) {
-                // Section structure changed — reset to natural order
-                m_sectionOrder.clear();
-                m_hasCustomSectionOrder = false;
-            }
-        }
-
+        refreshCopy();
+        validateSectionOrder();
         invalidateSlideCache();
         emit itemChanged();
     }
@@ -437,8 +449,7 @@ void SongItem::onSongUpdated(int id)
 void SongItem::onSongRemoved(int id)
 {
     if (id == m_songId) {
-        // Our song was removed - invalidate cache
-        // The generateSlides() method will show an error state
+        // From now on the copy is shown
         invalidateSlideCache();
         emit itemChanged();
     }

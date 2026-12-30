@@ -344,7 +344,7 @@ BibleReference BibleDatabase::parseReference(const QString& text)
     return ref;
 }
 
-QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference)
+QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference, const QString& translation)
 {
     BibleReference ref = parseReference(reference);
     if (!ref.isValid) {
@@ -360,10 +360,10 @@ QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference)
     }
     ref.book = normalizedBook;
 
-    return lookupParsedReference(ref);
+    return lookupParsedReference(ref, translation.isEmpty() ? m_defaultTranslation : translation);
 }
 
-QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref)
+QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref, const QString& translation)
 {
     QList<BibleVerse> results;
 
@@ -404,7 +404,7 @@ QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref
 
     query.prepare(sql);
     query.bindValue(":book", ref.book);
-    query.bindValue(":translation", m_defaultTranslation);
+    query.bindValue(":translation", translation);
     query.bindValue(":startChapter", ref.startChapter);
 
     if (ref.startVerse != 0) {

@@ -139,40 +139,32 @@ QString MediaLibrary::generateUniqueFilename(const QString& originalName, MediaT
     return targetPath;
 }
 
+QString MediaLibrary::fingerprint(const QString& path)
+{
+    QFile file(path);
+    if (!QFileInfo(path).isFile() || !file.open(QIODevice::ReadOnly))
+        return QString();
+    const QByteArray hash =
+        QCryptographicHash::hash(file.read(65536), QCryptographicHash::Sha256).toHex();
+    return QString::number(file.size()) + '-' + QString::fromLatin1(hash);
+}
+
+QString MediaLibrary::findByFingerprint(const QString& fingerprint) const
+{
+    if (fingerprint.isEmpty())
+        return QString();
+    for (const MediaItem& item : m_items) {
+        // Comparing the size first avoids opening most files
+        if (fingerprint.startsWith(QString::number(item.fileSize) + '-')
+            && MediaLibrary::fingerprint(item.libraryPath) == fingerprint)
+            return item.libraryPath;
+    }
+    return QString();
+}
+
 QString MediaLibrary::findExistingMedia(const QString& sourcePath) const
 {
-    QFile sourceFile(sourcePath);
-    if (!sourceFile.open(QIODevice::ReadOnly)) {
-        return QString();
-    }
-
-    // Calculate hash of source file (first 64KB for quick comparison)
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    hash.addData(sourceFile.read(65536));
-    QByteArray sourceHash = hash.result();
-    sourceFile.close();
-
-    // Check against existing items
-    for (const MediaItem& item : m_items) {
-        QFile libFile(item.libraryPath);
-        if (!libFile.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-
-        QCryptographicHash libHash(QCryptographicHash::Sha256);
-        libHash.addData(libFile.read(65536));
-        libFile.close();
-
-        if (libHash.result() == sourceHash) {
-            // Also verify file sizes match for extra certainty
-            QFileInfo sourceInfo(sourcePath);
-            if (sourceInfo.size() == item.fileSize) {
-                return item.libraryPath;
-            }
-        }
-    }
-
-    return QString();
+    return findByFingerprint(fingerprint(sourcePath));
 }
 
 QString MediaLibrary::addMedia(const QString& sourcePath, MediaType type)

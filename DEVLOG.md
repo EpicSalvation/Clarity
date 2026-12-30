@@ -4,6 +4,42 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Saved Services Open Correctly Everywhere
+
+### Summary
+A saved service could come back with other songs, another Bible translation or without its videos, mostly on another computer. The file now contains what it needs, and Clarity says when opening it if something is missing.
+
+### Work Completed
+- **Songs** were saved as a number, and every library counts from 1, so another computer showed whichever song had that number. The file now has a copy of each song. The library's version is only used if it is the same song.
+- Songs missing from the library can be added when opening. Without that they are shown from the file.
+- **Scripture** ignored its saved translation and used the one chosen last. That also affected two translations in one service. The verses are now saved too.
+- **Videos** were saved as a path. They are now recognized by content in the media library, or found next to the file or in a subfolder.
+- Missing videos, translations and songs are listed when opening, before anything is on screen.
+- A song deleted from the library stays in the services that use it.
+
+### Technical Decisions
+- **Songs have a `uid`** in addition to the number. Existing libraries get them at the first start, and are saved then.
+- **A song with the same title but other lyrics is not used**: what was prepared is shown. Its use is still counted for the library's version, for the CCLI report.
+- **Videos aren't embedded.** A single one can have hundreds of megabytes.
+
+### Testing
+- New `SavedServiceTest`: saves on one simulated computer and opens on another with the same folder names but other content. 15 of its first 23 tests failed before the change.
+- Full suite on Linux.
+
+### Issues/Blockers
+- **Files saved by older versions** can't be checked: on another computer they can still show a wrong song. Open and save them once on the computer where they were made.
+- Files saved with the wrong translation on screen now show the one that was chosen when inserting.
+- Scripture text is now in the file, also of licensed translations, as was already the case for ESV and API.Bible.
+- Fonts aren't in the file. Not tested on Windows or Mac.
+
+### Next Steps
+- CCLI overcounts, undo memory, first-use problems.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - Preparing Without Going Live
 
 ### Summary

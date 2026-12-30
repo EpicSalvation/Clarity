@@ -138,6 +138,24 @@ public:
     QList<Song> findByCcliNumber(const QString& ccliNumber) const;
 
     /**
+     * @brief Find the song that a presentation file has a copy of
+     *
+     * Either the same song, which may have been edited here since, or one with
+     * exactly the same title and lyrics. Never just a similar one: its lyrics
+     * would replace what was prepared.
+     * @return The song's ID, or -1
+     */
+    int findSaved(const Song& copy) const;
+
+    /**
+     * @brief Find a song that is the same work, although its lyrics may differ
+     *
+     * Good enough for counting its use, not for showing it.
+     * @return The song's ID, or -1
+     */
+    int findSameWork(const Song& song) const;
+
+    /**
      * @brief The file behind this library, for reporting load problems
      */
     const JsonLibraryFile& storage() const { return m_storage; }
@@ -168,6 +186,8 @@ private:
      * @brief Generate next unique song ID
      */
     int nextId();
+
+    bool hasUid(const QString& uid) const;
 
     QList<Song> m_songs;
     JsonLibraryFile m_storage;

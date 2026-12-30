@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SongLibrary.h"
+#include <QUuid>
 #include <QJsonArray>
 #include <QStandardPaths>
 #include <QFile>
@@ -46,9 +47,16 @@ bool SongLibrary::loadLibrary()
     m_nextId = root["nextId"].toInt(1);
 
     m_songs.clear();
+    bool newUids = false;
     QJsonArray songsArray = root["songs"].toArray();
     for (const QJsonValue& value : songsArray) {
         Song song = Song::fromJson(value.toObject());
+        // Libraries of older versions have none, and copying the library file
+        // by hand can produce duplicates
+        if (song.uid().isEmpty() || hasUid(song.uid())) {
+            song.setUid(QUuid::createUuid().toString(QUuid::WithoutBraces));
+            newUids = true;
+        }
         m_songs.append(song);
 
         // Ensure nextId is higher than any existing ID
@@ -58,6 +66,9 @@ bool SongLibrary::loadLibrary()
     }
 
     qDebug() << "Loaded" << m_songs.count() << "songs from library";
+    // Now, not at the next edit: presentations saved from here on refer to them
+    if (newUids)
+        saveLibrary();
     emit libraryLoaded();
     return true;
 }
@@ -106,6 +117,9 @@ int SongLibrary::addSong(const Song& song)
     Song newSong = song;
     int id = nextId();
     newSong.setId(id);
+    // A song from a presentation file keeps its identity
+    if (newSong.uid().isEmpty() || hasUid(newSong.uid()))
+        newSong.setUid(QUuid::createUuid().toString(QUuid::WithoutBraces));
 
     if (!newSong.addedDate().isValid()) {
         newSong.setAddedDate(QDateTime::currentDateTime());
@@ -124,7 +138,8 @@ bool SongLibrary::updateSong(int id, const Song& song)
     }
 
     Song updated = song;
-    updated.setId(id);  // Preserve ID
+    updated.setId(id);  // Preserve both, whatever the editor made of them
+    updated.setUid(m_songs[index].uid());
     m_songs[index] = updated;
     emit songUpdated(id);
     return true;
@@ -286,6 +301,43 @@ QList<Song> SongLibrary::findByCcliNumber(const QString& ccliNumber) const
     }
 
     return results;
+}
+
+int SongLibrary::findSaved(const Song& copy) const
+{
+    for (const Song& song : m_songs) {
+        if (!copy.uid().isEmpty() && song.uid() == copy.uid())
+            return song.id();
+    }
+    for (const Song& song : m_songs) {
+        if (song.hasSameContent(copy))
+            return song.id();
+    }
+    return -1;
+}
+
+int SongLibrary::findSameWork(const Song& song) const
+{
+    const QList<Song> sameNumber = findByCcliNumber(song.ccliNumber());
+    if (!sameNumber.isEmpty())
+        return sameNumber.first().id();
+    for (const Song& other : m_songs) {
+        // Two different numbers are two different songs, even with one title
+        const bool numbersDiffer = !song.ccliNumber().isEmpty() && !other.ccliNumber().isEmpty();
+        if (!numbersDiffer && other.title().compare(song.title(), Qt::CaseInsensitive) == 0
+            && other.author().compare(song.author(), Qt::CaseInsensitive) == 0)
+            return other.id();
+    }
+    return -1;
+}
+
+bool SongLibrary::hasUid(const QString& uid) const
+{
+    for (const Song& song : m_songs) {
+        if (song.uid() == uid)
+            return true;
+    }
+    return false;
 }
 
 int SongLibrary::nextId()

@@ -97,6 +97,8 @@ add_library(ClarityCore STATIC
     src/Core/SlidePreviewRenderer.cpp
     src/Core/MediaLibrary.h
     src/Core/MediaLibrary.cpp
+    src/Core/SavedVideos.h
+    src/Core/SavedVideos.cpp
     src/Core/VideoThumbnailGenerator.h
     src/Core/VideoThumbnailGenerator.cpp
     src/Core/RemoteServer.h

@@ -78,6 +78,17 @@ public:
     MediaItem getMediaByPath(const QString& libraryPath) const;
 
     /**
+     * @brief Identifies a file by its content, wherever it is and whatever its name
+     *
+     * Made of the size and a hash of the first 64 KB, because reading a whole
+     * video would take too long. Empty if the file can't be read.
+     */
+    static QString fingerprint(const QString& path);
+
+    /// The library's file with this fingerprint, or an empty string
+    QString findByFingerprint(const QString& fingerprint) const;
+
+    /**
      * @brief Check if a file is already in the library
      * @param sourcePath Original source path to check
      * @return Library path if exists, empty string if not

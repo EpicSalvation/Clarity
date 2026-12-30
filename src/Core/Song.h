@@ -283,6 +283,15 @@ public:
     int id() const { return m_id; }
     void setId(int id) { m_id = id; }
 
+    /// Identifies the song on every computer, unlike id(), which is only a
+    /// number in one library. Assigned by SongLibrary; stays when the song is
+    /// edited or travels in a presentation file.
+    QString uid() const { return m_uid; }
+    void setUid(const QString& uid) { m_uid = uid; }
+
+    /// Same title and lyrics
+    bool hasSameContent(const Song& other) const;
+
     QString title() const { return m_title; }
     void setTitle(const QString& title) { m_title = title; }
 
@@ -398,6 +407,7 @@ public:
 
 private:
     int m_id;
+    QString m_uid;
     QString m_title;
     QString m_author;
     QString m_copyright;

@@ -231,6 +231,8 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
    - Press F1 for keyboard shortcuts reference
 
 5. **Save/Load**: Use File menu to save and load presentations (.cly files)
+   - A saved presentation contains its songs, scripture and images, so it can be opened on another computer
+   - Videos are too large for that: keep them in the same folder as the presentation and copy both
 
 ## Project Structure
 

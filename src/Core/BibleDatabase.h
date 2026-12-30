@@ -90,8 +90,9 @@ public:
      * @brief Look up verses by reference string
      * @param reference Reference string (e.g., "John 3:16", "Genesis 1:1-5")
      * @return List of matching verses (empty if not found)
+     * @param translation Its code; the default translation if empty
      */
-    QList<BibleVerse> lookupReference(const QString& reference);
+    QList<BibleVerse> lookupReference(const QString& reference, const QString& translation = QString());
 
     /**
      * @brief Search verses by keyword or phrase
@@ -200,7 +201,7 @@ private:
     /**
      * @brief Execute lookup with parsed reference
      */
-    QList<BibleVerse> lookupParsedReference(const BibleReference& ref);
+    QList<BibleVerse> lookupParsedReference(const BibleReference& ref, const QString& translation);
 
     /**
      * @brief Build book name lookup table

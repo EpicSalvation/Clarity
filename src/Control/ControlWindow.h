@@ -224,6 +224,10 @@ private:
     void updateWindowTitle();
     bool promptSaveIfDirty();
     bool writePresentation(const QString& filePath);  ///< Save to filePath and make it the current file
+    /// Every .cly goes through here. Finds its videos and asks about missing songs.
+    Presentation* loadPresentation(QJsonObject json, const QString& filePath);
+    void offerMissingSongs(Presentation* presentation);
+    void reportMissingContent(Presentation* presentation, const QStringList& missingVideos);
     void showLoadedPresentation(Presentation* presentation, const QString& filePath);
     void reportStorageProblems();
     void offerCrashRecovery();
@@ -285,6 +289,7 @@ private:
     SlideGroupLibrary* m_slideGroupLibrary;
     ThemeManager* m_themeManager;
     MediaLibrary* m_mediaLibrary;
+    QJsonObject m_videoFingerprints;   ///< Of the opened file, for videos missing here
     VideoThumbnailGenerator* m_thumbnailGenerator;
     RemoteServer* m_remoteServer;
     AutoAdvanceTimer* m_autoAdvanceTimer;

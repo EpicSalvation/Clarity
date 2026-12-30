@@ -20,8 +20,10 @@ namespace Clarity {
  * - Different presentations to use the same song with different styles
  * - Per-item options like title slide inclusion, section labels
  *
- * If the referenced song is deleted from the library, the item displays
- * an error state but doesn't crash.
+ * The item also keeps a copy of the song, which is saved in the presentation
+ * file. It is shown if the library doesn't have the song: because it was
+ * deleted, or because the file was made on another computer. IDs alone can't
+ * tell, since every library counts from 1 (see SongLibrary::findSaved()).
  */
 class SongItem : public PresentationItem {
     Q_OBJECT
@@ -66,6 +68,9 @@ public:
      * @brief Get the referenced song (empty song if not found)
      */
     Song song() const;
+
+    /// False if the copy is shown
+    bool isInLibrary() const;
 
     // Slide generation options
     /**
@@ -165,7 +170,13 @@ private:
     /// Every change goes through here so that edited slides move along.
     void rearrangeSections(const QList<int>& positions);
 
+    /// Update the copy from the library, if the song is there
+    void refreshCopy();
+    /// Go back to the natural order if the custom one no longer fits the song
+    void validateSectionOrder();
+
     int m_songId;
+    Song m_copy;   ///< Without its usage history
     SongLibrary* m_songLibrary;
     SettingsManager* m_settingsManager;
 

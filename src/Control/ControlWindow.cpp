@@ -12,6 +12,7 @@
 #include "Core/SlidePreviewRenderer.h"
 #include "Core/PresentationItem.h"
 #include "Core/SongItem.h"
+#include "Core/SavedVideos.h"
 #include "Core/ScriptureItem.h"
 #include "Core/EsvScriptureItem.h"
 #include "Core/ApiBibleScriptureItem.h"
@@ -868,13 +869,116 @@ void ControlWindow::openFile(const QString& filePath)
         return;
     }
 
-    Presentation* loaded = Presentation::fromJson(doc.object(), m_songLibrary, m_bibleDatabase, m_settingsManager);
-    loaded->setSettingsManager(m_settingsManager);
-    loaded->setThemeManager(m_themeManager);
+    Presentation* loaded = loadPresentation(doc.object(), filePath);
     showLoadedPresentation(loaded, filePath);
     m_settingsManager->addRecentFile(filePath);
 
     qDebug() << "Loaded presentation from:" << filePath;
+}
+
+Presentation* ControlWindow::loadPresentation(QJsonObject json, const QString& filePath)
+{
+    const QString folder = filePath.isEmpty() ? QString() : QFileInfo(filePath).absolutePath();
+    const QStringList missingVideos = SavedVideos::locate(json, folder, *m_mediaLibrary);
+    m_videoFingerprints = json["videos"].toObject();
+
+    Presentation* presentation =
+        Presentation::fromJson(json, m_songLibrary, m_bibleDatabase, m_settingsManager);
+    presentation->setSettingsManager(m_settingsManager);
+    presentation->setThemeManager(m_themeManager);
+
+    // Now, before anything is on screen, and not when its turn comes
+    offerMissingSongs(presentation);
+    reportMissingContent(presentation, missingVideos);
+    return presentation;
+}
+
+void ControlWindow::offerMissingSongs(Presentation* presentation)
+{
+    if (m_songLibrary->storage().status() == JsonLibraryFile::Status::Unavailable)
+        return;   // couldn't be saved
+
+    QList<SongItem*> items;
+    QStringList titles;
+    for (int i = 0; i < presentation->itemCount(); ++i) {
+        auto* item = qobject_cast<SongItem*>(presentation->itemAt(i));
+        // Adding another version of a song they have would only confuse
+        if (!item || !item->songExists() || item->isInLibrary()
+            || m_songLibrary->findSameWork(item->song()) >= 0)
+            continue;
+        items << item;
+        if (!titles.contains(item->displayName()))
+            titles << item->displayName();
+    }
+    if (items.isEmpty()) return;
+
+    QMessageBox box(QMessageBox::Question, tr("Add Songs to Your Library?"),
+                    tr("These songs aren't in your song library:") + "\n\n" + titles.join('\n'),
+                    QMessageBox::NoButton, this);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("They are saved in this presentation and can be shown either way. "
+                              "Songs in your library can also be edited, used in other "
+                              "presentations, and are counted for CCLI reports."));
+    QPushButton* add = box.addButton(tr("Add to Library"), QMessageBox::AcceptRole);
+    box.setEscapeButton(box.addButton(tr("Not Now"), QMessageBox::RejectRole));
+    box.setDefaultButton(add);
+    box.exec();
+    if (box.clickedButton() != add) return;
+
+    for (SongItem* item : std::as_const(items)) {
+        // A song can be in the service twice
+        int id = m_songLibrary->findSaved(item->song());
+        if (id < 0)
+            id = m_songLibrary->addSong(item->song());
+        item->setSongId(id);
+    }
+    if (!m_songLibrary->saveLibrary()) {
+        QMessageBox::warning(this, tr("Error"),
+                             tr("The songs couldn't be saved in your library. "
+                                "They are still in this presentation."));
+    }
+}
+
+void ControlWindow::reportMissingContent(Presentation* presentation, const QStringList& missingVideos)
+{
+    QStringList problems;
+    if (!missingVideos.isEmpty()) {
+        QStringList names;
+        for (QString path : missingVideos)
+            names << path.replace('\\', '/').section('/', -1);   // may be a path from Windows
+        problems << tr("Background videos that aren't on this computer:") + '\n' + names.join('\n')
+                        + "\n\n" + tr("Copy them into the folder of the presentation and open it "
+                                      "again, or choose other backgrounds.");
+    }
+
+    QStringList passages;
+    int unknownSongs = 0;
+    for (int i = 0; i < presentation->itemCount(); ++i) {
+        auto* song = qobject_cast<SongItem*>(presentation->itemAt(i));
+        if (song && !song->songExists())
+            ++unknownSongs;
+        auto* item = qobject_cast<ScriptureItem*>(presentation->itemAt(i));
+        if (item && item->isTranslationMissing())
+            passages << QString("%1 (%2)").arg(item->reference(), item->translation());
+    }
+    if (unknownSongs > 0) {
+        // Only files of older versions: newer ones contain their songs
+        problems << (unknownSongs == 1 ? tr("1 song can't be found in your song library.")
+                                       : tr("%1 songs can't be found in your song library.")
+                                             .arg(unknownSongs))
+                        + "\n\n"
+                        + tr("Open and save the presentation on the computer where it was made, "
+                             "with this version of Clarity. That adds the songs to the file.");
+    }
+    if (!passages.isEmpty()) {
+        problems << tr("Scripture in a translation that isn't installed:") + '\n'
+                        + passages.join('\n') + "\n\n"
+                        + tr("Import the translation in the settings and open the presentation "
+                             "again, or insert the passage in another translation.");
+    }
+
+    if (!problems.isEmpty())
+        QMessageBox::warning(this, tr("Something Is Missing"), problems.join("\n\n"));
 }
 
 void ControlWindow::showLoadedPresentation(Presentation* presentation, const QString& filePath)
@@ -1016,10 +1120,7 @@ void ControlWindow::refreshLive()
     // backgrounds it can look different because an earlier slide was restyled,
     // and that is preparing, not a change of the live slide.
     const Slide source = presentation->currentSlide();
-    // Deleting a song from the library leaves only an error message to show
-    auto* song = qobject_cast<SongItem*>(presentation->currentItem());
-    const bool songDeleted = song && !song->songExists();
-    if (!songDeleted && source.toJson() != m_liveSource) {
+    if (source.toJson() != m_liveSource) {
         rememberLiveSlide();
         if (!m_isBlackout && appearance(liveSlide()) != m_lastAppearance)
             sendToOutputs(liveOutputMessage());
@@ -1124,8 +1225,12 @@ void ControlWindow::showLive()
         if (currentItem->type() == PresentationItem::SongItemType &&
             m_settingsManager->usageTrackingEnabled()) {
             SongItem* songItem = qobject_cast<SongItem*>(currentItem);
-            if (songItem && songItem->songId() > 0) {
-                int songId = songItem->songId();
+            int songId = songItem->songId();
+            // Shown from the presentation file: count it for the version of the
+            // song in the library, so that the CCLI report is complete
+            if (!songItem->isInLibrary())
+                songId = m_songLibrary->findSameWork(songItem->song());
+            if (songId > 0) {
                 if (!m_recordedSongUsage.contains(songId)) {
                     m_recordedSongUsage.insert(songId);
 
@@ -2268,6 +2373,7 @@ bool ControlWindow::writePresentation(const QString& filePath)
     }
 
     QJsonObject json = m_presentationModel->presentationToJson();
+    SavedVideos::addFingerprints(json, m_videoFingerprints);
     QJsonDocument doc(json);
 
     qint64 written = file.write(doc.toJson(QJsonDocument::Indented));
@@ -2324,7 +2430,10 @@ void ControlWindow::autosaveForRecovery()
     if (!m_isDirty || !m_hasPresentation)
         return;
 
-    if (!m_recoveryStore.save(m_presentationModel->presentationToJson(), m_currentFilePath)) {
+    // Without looking at the videos, which may be on a slow drive
+    QJsonObject json = m_presentationModel->presentationToJson();
+    json["videos"] = m_videoFingerprints;
+    if (!m_recoveryStore.save(json, m_currentFilePath)) {
         // No message box: this may happen in the middle of a service
         statusBar()->showMessage(
             tr("Crash recovery isn't working: your changes couldn't be backed up. "
@@ -2402,10 +2511,8 @@ void ControlWindow::offerCrashRecovery()
         if (box.clickedButton() == remove) {
             RecoveryStore::discard(recovered);
         } else if (box.clickedButton() == restore) {
-            Presentation* presentation = Presentation::fromJson(
-                recovered.presentation, m_songLibrary, m_bibleDatabase, m_settingsManager);
-            presentation->setSettingsManager(m_settingsManager);
-            presentation->setThemeManager(m_themeManager);
+            Presentation* presentation =
+                loadPresentation(recovered.presentation, recovered.originalPath);
             showLoadedPresentation(presentation, recovered.originalPath);
 
             // Still unsaved. Take our own copy before deleting the old one, so
