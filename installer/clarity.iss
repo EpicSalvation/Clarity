@@ -65,7 +65,17 @@ Name: "fileassoc"; Description: "Associate .cly files with {#MyAppName}"; GroupD
 ; Everything from the staging directory — windeployqt output, app data, translations.
 ; Using a single recursive entry keeps this simple and automatically picks up
 ; whatever windeployqt deploys (DLLs, plugins, QML modules, etc.).
-Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; bible.db is excluded here and handled by the entry below.
+Source: "{#StagingDir}\*"; DestDir: "{app}"; Excludes: "\data\bible.db"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+; Never replace an existing bible.db. Older versions of Clarity stored the
+; Bibles a user imported inside this file, so replacing it during an update
+; deleted them. The app now copies it to the user's data folder on first run
+; and stores imports there, but on the first update from such a version the
+; installer runs BEFORE the app has had a chance to make that copy.
+; If the stock database ever has to change, ship it under a new file name
+; rather than removing this flag.
+Source: "{#StagingDir}\data\bible.db"; DestDir: "{app}\data"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

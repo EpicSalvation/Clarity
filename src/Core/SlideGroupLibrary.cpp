@@ -2,10 +2,6 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SlideGroupLibrary.h"
-#include <QFile>
-#include <QSaveFile>
-#include <QDir>
-#include <QJsonDocument>
 #include <QJsonArray>
 #include <QStandardPaths>
 #include <QDebug>
@@ -51,17 +47,12 @@ LibrarySlideGroup LibrarySlideGroup::fromJson(const QJsonObject& json)
 
 SlideGroupLibrary::SlideGroupLibrary(QObject* parent)
     : QObject(parent)
+    , m_storage(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                    + "/Clarity/slidegroups.json",
+                "groups")
     , m_nextId(1)
 {
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-    QDir dir(configDir);
-
-    if (!dir.exists("Clarity")) {
-        dir.mkdir("Clarity");
-    }
-
-    m_libraryPath = configDir + "/Clarity/slidegroups.json";
-    qDebug() << "Slide group library path:" << m_libraryPath;
+    qDebug() << "Slide group library path:" << m_storage.path();
 }
 
 SlideGroupLibrary::~SlideGroupLibrary()
@@ -71,30 +62,13 @@ SlideGroupLibrary::~SlideGroupLibrary()
 
 bool SlideGroupLibrary::loadLibrary()
 {
-    QFile file(m_libraryPath);
-
-    if (!file.exists()) {
-        qDebug() << "Slide group library file doesn't exist yet, starting with empty library";
+    QJsonObject root;
+    if (!m_storage.load(root))
+        return false;
+    // No file yet: a new, empty library
+    if (root.isEmpty())
         return true;
-    }
 
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open slide group library:" << file.errorString();
-        return false;
-    }
-
-    QByteArray data = file.readAll();
-    file.close();
-
-    QJsonParseError error;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &error);
-
-    if (error.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse slide group library JSON:" << error.errorString();
-        return false;
-    }
-
-    QJsonObject root = doc.object();
     QString version = root["version"].toString();
 
     if (version != "1.0") {
@@ -130,22 +104,8 @@ bool SlideGroupLibrary::saveLibrary()
     }
     root["groups"] = groupsArray;
 
-    QJsonDocument doc(root);
-
-    // Atomic write: never truncate the existing library until the new
-    // contents are fully on disk.
-    QSaveFile file(m_libraryPath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to save slide group library:" << file.errorString();
+    if (!m_storage.save(root))
         return false;
-    }
-
-    qint64 written = file.write(doc.toJson(QJsonDocument::Indented));
-
-    if (written == -1 || !file.commit()) {
-        qWarning() << "Failed to write slide group library data:" << file.errorString();
-        return false;
-    }
 
     qDebug() << "Saved" << m_groups.count() << "slide groups to library";
     return true;

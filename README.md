@@ -104,6 +104,8 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Confidence monitor** support
 - **Slide auto-advance** with per-slide and group-level timers
 - Save/load presentations (.cly format)
+- **Crash recovery** - unsaved work is backed up within seconds and offered again after a crash
+- **Damaged library protection** - a library file that can't be read is kept, never overwritten
 
 ## Architecture
 
@@ -145,6 +147,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - Qt6::Multimedia
 - Qt6::OpenGL
 - Qt5Compat::GraphicalEffects
+- Qt6::Test (only for the automated tests)
 
 **Optional runtime dependencies:**
 - **NDI Tools** (for NDI output) — install from https://ndi.video/tools/
@@ -181,6 +184,17 @@ cmake --build . --config Release
 # Run
 .\Release\Clarity.exe
 ```
+
+### Running the Tests
+
+The tests are built with the app (pass `-DCLARITY_BUILD_TESTS=OFF` to skip them).
+They use their own storage folders and never touch your real songs or settings.
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+On Windows, add `-C Release` and make sure Qt's `bin` folder is on your `PATH`.
 
 ### FFmpeg Setup (for video thumbnails)
 
@@ -246,6 +260,7 @@ clarity/
 │   └── Confidence/        # Confidence monitor
 │       ├── ConfidenceMain.*
 │       └── qml/ConfidenceMonitor.qml
+├── tests/                 # Automated tests (Qt Test)
 └── resources/
     └── Resources.qrc
 ```

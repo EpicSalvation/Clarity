@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "JsonLibraryFile.h"
 #include "Theme.h"
 #include <QObject>
 #include <QList>
@@ -40,6 +41,9 @@ public:
     void saveCustomThemes();
     void loadCustomThemes();
 
+    /// The file behind the custom themes, for reporting load problems
+    const JsonLibraryFile& storage() const { return m_storage; }
+
     // Get theme names for UI
     QStringList themeNames() const;
     QStringList builtInThemeNames() const;
@@ -53,10 +57,10 @@ signals:
 
 private:
     void initBuiltInThemes();
-    QString customThemesPath() const;
 
     QList<Theme> m_builtInThemes;
     QList<Theme> m_customThemes;
+    JsonLibraryFile m_storage;   ///< themes.json
 };
 
 } // namespace Clarity

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "JsonLibraryFile.h"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -89,6 +90,11 @@ public:
     QString libraryPath() const { return m_libraryPath; }
 
     /**
+     * @brief The index file behind this library, for reporting load problems
+     */
+    const JsonLibraryFile& storage() const { return m_index; }
+
+    /**
      * @brief Get the images subdirectory path
      */
     QString imagesPath() const;
@@ -117,6 +123,7 @@ private:
     QString addMedia(const QString& sourcePath, MediaType type);
 
     QString m_libraryPath;
+    JsonLibraryFile m_index;   ///< index.json: which media the library contains
     QList<MediaItem> m_items;
 };
 

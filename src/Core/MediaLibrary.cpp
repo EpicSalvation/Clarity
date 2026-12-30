@@ -4,9 +4,7 @@
 #include "MediaLibrary.h"
 #include <QStandardPaths>
 #include <QFile>
-#include <QSaveFile>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QUuid>
 #include <QDebug>
 #include <QCryptographicHash>
@@ -15,11 +13,11 @@ namespace Clarity {
 
 MediaLibrary::MediaLibrary(QObject* parent)
     : QObject(parent)
+    // The library lives in the user's app data directory
+    , m_libraryPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                    + "/MediaLibrary")
+    , m_index(m_libraryPath + "/index.json", "items")
 {
-    // Set up library path in user's app data directory
-    QString appDataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    m_libraryPath = appDataPath + "/MediaLibrary";
-
     ensureDirectoriesExist();
     loadIndex();
 }
@@ -64,29 +62,12 @@ QString MediaLibrary::videosPath() const
 
 void MediaLibrary::loadIndex()
 {
-    QString indexPath = m_libraryPath + "/index.json";
-    QFile file(indexPath);
-
-    if (!file.exists()) {
-        return;  // No index yet, that's fine
-    }
-
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open media library index:" << indexPath;
+    QJsonObject root;
+    if (!m_index.load(root))
         return;
-    }
-
-    QJsonParseError error;
-    QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
-    file.close();
-
-    if (error.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse media library index:" << error.errorString();
-        return;
-    }
 
     m_items.clear();
-    QJsonArray items = doc.object()["items"].toArray();
+    QJsonArray items = root["items"].toArray();
 
     for (const QJsonValue& value : items) {
         QJsonObject obj = value.toObject();
@@ -109,16 +90,6 @@ void MediaLibrary::loadIndex()
 
 void MediaLibrary::saveIndex()
 {
-    QString indexPath = m_libraryPath + "/index.json";
-    // Atomic write: never truncate the existing index until the new
-    // contents are fully on disk.
-    QSaveFile file(indexPath);
-
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to save media library index:" << indexPath;
-        return;
-    }
-
     QJsonArray items;
     for (const MediaItem& item : m_items) {
         QJsonObject obj;
@@ -135,11 +106,7 @@ void MediaLibrary::saveIndex()
     root["version"] = "1.0";
     root["items"] = items;
 
-    QJsonDocument doc(root);
-    file.write(doc.toJson(QJsonDocument::Indented));
-    if (!file.commit()) {
-        qWarning() << "Failed to write media library index:" << indexPath << file.errorString();
-    }
+    m_index.save(root);   // logs its own failures
 }
 
 QString MediaLibrary::generateUniqueFilename(const QString& originalName, MediaType type)

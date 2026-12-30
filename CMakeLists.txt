@@ -75,6 +75,10 @@ add_library(ClarityCore STATIC
     src/Core/UpdateChecker.cpp
     src/Core/BibleDatabase.h
     src/Core/BibleDatabase.cpp
+    src/Core/JsonLibraryFile.h
+    src/Core/JsonLibraryFile.cpp
+    src/Core/RecoveryStore.h
+    src/Core/RecoveryStore.cpp
     src/Core/Song.h
     src/Core/Song.cpp
     src/Core/SongLibrary.h
@@ -130,13 +134,10 @@ target_include_directories(ClarityCore
         ${CMAKE_BINARY_DIR}/generated
 )
 
-# Main executable
-add_executable(Clarity
-    src/Main.cpp
-
-    # Control app files
-    src/Control/ControlMain.h
-    src/Control/ControlMain.cpp
+# Control app sources, listed once because both the app and the data-safety
+# tests (tests/) compile them. They stay direct sources of the Clarity target,
+# rather than a library, so qt_add_translations() keeps finding their strings.
+set(CLARITY_CONTROL_SOURCES
     src/Control/ControlWindow.h
     src/Control/ControlWindow.cpp
     src/Control/ProcessManager.h
@@ -193,6 +194,16 @@ add_executable(Clarity
     src/Control/AppStyle.cpp
     src/Control/TourOverlay.h
     src/Control/TourOverlay.cpp
+)
+
+# Main executable
+add_executable(Clarity
+    src/Main.cpp
+
+    # Control app files
+    src/Control/ControlMain.h
+    src/Control/ControlMain.cpp
+    ${CLARITY_CONTROL_SOURCES}
 
     # Output display files
     src/Output/OutputMain.h
@@ -308,3 +319,10 @@ install(FILES "${BIBLE_DB_SOURCE}"
 install(FILES "${SONGS_SOURCE}"
     DESTINATION bin/config/Clarity
 )
+
+# Automated tests. Run with: ctest --test-dir build --output-on-failure
+option(CLARITY_BUILD_TESTS "Build the automated tests" ON)
+if(CLARITY_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

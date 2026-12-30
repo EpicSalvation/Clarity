@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "JsonLibraryFile.h"
 #include "Song.h"
 #include <QObject>
 #include <QList>
@@ -137,9 +138,9 @@ public:
     QList<Song> findByCcliNumber(const QString& ccliNumber) const;
 
     /**
-     * @brief Get the library file path
+     * @brief The file behind this library, for reporting load problems
      */
-    QString libraryPath() const { return m_libraryPath; }
+    const JsonLibraryFile& storage() const { return m_storage; }
 
 signals:
     /**
@@ -169,7 +170,7 @@ private:
     int nextId();
 
     QList<Song> m_songs;
-    QString m_libraryPath;
+    JsonLibraryFile m_storage;
     int m_nextId;
 };
 

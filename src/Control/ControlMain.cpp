@@ -11,6 +11,7 @@
 #include <QIcon>
 #include <QStyleFactory>
 #include <QStyleHints>
+#include <QTimer>
 #include <QTranslator>
 #include <QLocale>
 #include <QLibraryInfo>
@@ -115,6 +116,9 @@ int ControlMain::run(int argc, char* argv[])
 
     ControlWindow window;
     window.show();
+
+    // Queued so that the window is on screen before any message box appears
+    QTimer::singleShot(0, &window, &ControlWindow::runStartupChecks);
 
     return app.exec();
 }

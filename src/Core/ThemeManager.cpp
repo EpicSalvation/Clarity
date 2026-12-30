@@ -3,10 +3,6 @@
 
 #include "ThemeManager.h"
 #include <QStandardPaths>
-#include <QDir>
-#include <QFile>
-#include <QSaveFile>
-#include <QJsonDocument>
 #include <QJsonArray>
 #include <QDebug>
 
@@ -14,6 +10,9 @@ namespace Clarity {
 
 ThemeManager::ThemeManager(QObject* parent)
     : QObject(parent)
+    , m_storage(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                    + "/Clarity/themes.json",
+                "themes")
 {
     initBuiltInThemes();
     loadCustomThemes();
@@ -507,26 +506,8 @@ void ThemeManager::removeTheme(const QString& name)
     qWarning() << "Theme not found for removal:" << name;
 }
 
-QString ThemeManager::customThemesPath() const
-{
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-    return configDir + "/Clarity/themes.json";
-}
-
 void ThemeManager::saveCustomThemes()
 {
-    QString path = customThemesPath();
-
-    // Ensure directory exists
-    QFileInfo fileInfo(path);
-    QDir dir = fileInfo.dir();
-    if (!dir.exists()) {
-        if (!dir.mkpath(".")) {
-            qCritical() << "Failed to create directory:" << dir.path();
-            return;
-        }
-    }
-
     // Build JSON array of custom themes
     QJsonArray themesArray;
     for (const Theme& theme : m_customThemes) {
@@ -537,52 +518,18 @@ void ThemeManager::saveCustomThemes()
     root["version"] = "1.0";
     root["themes"] = themesArray;
 
-    QJsonDocument doc(root);
-
-    // Atomic write: never truncate the existing themes file until the new
-    // contents are fully on disk.
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qCritical() << "Failed to open themes file for writing:" << path << file.errorString();
+    if (!m_storage.save(root))
         return;
-    }
 
-    file.write(doc.toJson(QJsonDocument::Indented));
-    if (!file.commit()) {
-        qCritical() << "Failed to write themes file:" << path << file.errorString();
-        return;
-    }
-
-    qDebug() << "Saved" << m_customThemes.count() << "custom themes to:" << path;
+    qDebug() << "Saved" << m_customThemes.count() << "custom themes to:" << m_storage.path();
 }
 
 void ThemeManager::loadCustomThemes()
 {
-    QString path = customThemesPath();
-
-    QFile file(path);
-    if (!file.exists()) {
-        qDebug() << "No custom themes file found at:" << path;
+    QJsonObject root;
+    if (!m_storage.load(root))
         return;
-    }
 
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open themes file:" << path << file.errorString();
-        return;
-    }
-
-    QByteArray data = file.readAll();
-    file.close();
-
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
-
-    if (parseError.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse themes file:" << parseError.errorString();
-        return;
-    }
-
-    QJsonObject root = doc.object();
     QJsonArray themesArray = root["themes"].toArray();
 
     m_customThemes.clear();
@@ -593,7 +540,7 @@ void ThemeManager::loadCustomThemes()
     }
 
     emit customThemesLoaded();
-    qDebug() << "Loaded" << m_customThemes.count() << "custom themes from:" << path;
+    qDebug() << "Loaded" << m_customThemes.count() << "custom themes from:" << m_storage.path();
 }
 
 QStringList ThemeManager::themeNames() const

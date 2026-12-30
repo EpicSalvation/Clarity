@@ -2,12 +2,9 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SongLibrary.h"
-#include <QFile>
-#include <QSaveFile>
-#include <QDir>
-#include <QJsonDocument>
 #include <QJsonArray>
 #include <QStandardPaths>
+#include <QFile>
 #include <QFileInfo>
 #include <algorithm>
 #include <QDebug>
@@ -16,19 +13,12 @@ namespace Clarity {
 
 SongLibrary::SongLibrary(QObject* parent)
     : QObject(parent)
+    , m_storage(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                    + "/Clarity/songs.json",
+                "songs")
     , m_nextId(1)
 {
-    // Set library path in config directory
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-    QDir dir(configDir);
-
-    // Create Clarity subdirectory if needed
-    if (!dir.exists("Clarity")) {
-        dir.mkdir("Clarity");
-    }
-
-    m_libraryPath = configDir + "/Clarity/songs.json";
-    qDebug() << "Song library path:" << m_libraryPath;
+    qDebug() << "Song library path:" << m_storage.path();
 }
 
 SongLibrary::~SongLibrary()
@@ -39,30 +29,13 @@ SongLibrary::~SongLibrary()
 
 bool SongLibrary::loadLibrary()
 {
-    QFile file(m_libraryPath);
-
-    if (!file.exists()) {
-        qDebug() << "Song library file doesn't exist yet, starting with empty library";
+    QJsonObject root;
+    if (!m_storage.load(root))
+        return false;
+    // No file yet: a new, empty library
+    if (root.isEmpty())
         return true;
-    }
 
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open song library:" << file.errorString();
-        return false;
-    }
-
-    QByteArray data = file.readAll();
-    file.close();
-
-    QJsonParseError error;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &error);
-
-    if (error.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse song library JSON:" << error.errorString();
-        return false;
-    }
-
-    QJsonObject root = doc.object();
     QString version = root["version"].toString();
 
     if (version != "1.0") {
@@ -101,22 +74,8 @@ bool SongLibrary::saveLibrary()
     }
     root["songs"] = songsArray;
 
-    QJsonDocument doc(root);
-
-    // Atomic write: never truncate the existing library until the new
-    // contents are fully on disk.
-    QSaveFile file(m_libraryPath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to save song library:" << file.errorString();
+    if (!m_storage.save(root))
         return false;
-    }
-
-    qint64 written = file.write(doc.toJson(QJsonDocument::Indented));
-
-    if (written == -1 || !file.commit()) {
-        qWarning() << "Failed to write song library data:" << file.errorString();
-        return false;
-    }
 
     qDebug() << "Saved" << m_songs.count() << "songs to library";
     return true;

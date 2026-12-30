@@ -34,6 +34,7 @@
 #include <QDir>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QLocale>
 #include <QShortcut>
 #include <QInputDialog>
 #include <QDialog>
@@ -50,6 +51,10 @@
 #include <cstdlib>
 
 namespace Clarity {
+
+// How long an edit may stay unprotected against a crash. Short enough to lose
+// next to nothing, long enough that a burst of edits is written only once.
+static constexpr int AUTOSAVE_DELAY_MS = 5000;
 
 ControlWindow::ControlWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -100,7 +105,14 @@ ControlWindow::ControlWindow(QWidget* parent)
     , m_remoteStatusLabel(nullptr)
     , m_currentFilePath("")
     , m_isDirty(false)
+    , m_recoveryStore(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                      + "/recovery")
+    , m_autosaveTimer(new QTimer(this))
 {
+    m_autosaveTimer->setSingleShot(true);
+    m_autosaveTimer->setInterval(AUTOSAVE_DELAY_MS);
+    connect(m_autosaveTimer, &QTimer::timeout, this, &ControlWindow::autosaveForRecovery);
+
     setupUI();
     setupShortcuts();
 
@@ -794,20 +806,27 @@ void ControlWindow::openFile(const QString& filePath)
     Presentation* loaded = Presentation::fromJson(doc.object(), m_songLibrary, m_bibleDatabase, m_settingsManager);
     loaded->setSettingsManager(m_settingsManager);
     loaded->setThemeManager(m_themeManager);
-    m_itemListModel->setPresentation(loaded);
-    m_presentationModel->setPresentation(loaded);
+    showLoadedPresentation(loaded, filePath);
+    m_settingsManager->addRecentFile(filePath);
+
+    qDebug() << "Loaded presentation from:" << filePath;
+}
+
+void ControlWindow::showLoadedPresentation(Presentation* presentation, const QString& filePath)
+{
+    // ItemListModel first: see restoreFromSnapshot() for why the order matters
+    m_itemListModel->setPresentation(presentation);
+    m_presentationModel->setPresentation(presentation);
 
     m_slideFilterProxy->setFilterItemIndex(0);
 
     m_undoManager->clear();
     m_currentFilePath = filePath;
-    m_isDirty = false;
-    m_settingsManager->addRecentFile(filePath);
+    // The models report the swap as a modification; a fresh load isn't one
+    markClean();
     showEditingUI();
     updateUI();
     broadcastCurrentSlide();
-
-    qDebug() << "Loaded presentation from:" << filePath;
 }
 
 void ControlWindow::closePresentation()
@@ -825,7 +844,7 @@ void ControlWindow::closePresentation()
 
     m_undoManager->clear();
     m_currentFilePath.clear();
-    m_isDirty = false;
+    markClean();
     m_recordedSongUsage.clear();
 
     showStartupScreen();
@@ -1126,11 +1145,23 @@ void ControlWindow::markDirty()
         m_isDirty = true;
         updateWindowTitle();
     }
+
+    // Started even if already dirty, so later edits get protected too. A
+    // running timer is left alone: restarting it on every edit would mean
+    // nothing is written until the user stops working.
+    if (!m_autosaveTimer->isActive())
+        m_autosaveTimer->start();
+
     autoSyncCurrentGroupToLibrary();
 }
 
 void ControlWindow::markClean()
 {
+    // Nothing unsaved is left, so there is nothing to recover. Unconditional:
+    // m_isDirty says nothing about whether a timer or recovery file exists.
+    m_autosaveTimer->stop();
+    m_recoveryStore.clear();
+
     if (m_isDirty) {
         m_isDirty = false;
         updateWindowTitle();
@@ -1808,6 +1839,9 @@ void ControlWindow::closeEvent(QCloseEvent* event)
         event->ignore();
         return;
     }
+    // Reaching this point means the work was saved or knowingly discarded, so
+    // it must not come back as "recovered" on the next launch
+    markClean();
     m_processManager->quitAll();
     event->accept();
 }
@@ -1832,7 +1866,7 @@ void ControlWindow::newPresentation()
 
     m_undoManager->clear();
     m_currentFilePath.clear();
-    m_isDirty = false;
+    markClean();
     showEditingUI();
     updateUI();
 }
@@ -1865,13 +1899,18 @@ void ControlWindow::savePresentation()
         return;
     }
 
+    writePresentation(m_currentFilePath);
+}
+
+bool ControlWindow::writePresentation(const QString& filePath)
+{
     // QSaveFile writes to a temp file and renames on commit, so a crash or
     // power loss mid-save can't destroy the existing presentation file.
-    QSaveFile file(m_currentFilePath);
+    QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) {
         QMessageBox::critical(this, tr("Error"), tr("Could not save file: %1").arg(file.errorString()));
-        qCritical() << "Failed to open file for writing:" << m_currentFilePath << file.errorString();
-        return;
+        qCritical() << "Failed to open file for writing:" << filePath << file.errorString();
+        return false;
     }
 
     QJsonObject json = m_presentationModel->presentationToJson();
@@ -1881,13 +1920,15 @@ void ControlWindow::savePresentation()
 
     if (written == -1 || !file.commit()) {
         QMessageBox::critical(this, tr("Error"), tr("Failed to write to file: %1").arg(file.errorString()));
-        qCritical() << "Failed to write to file:" << m_currentFilePath << file.errorString();
-        return;
+        qCritical() << "Failed to write to file:" << filePath << file.errorString();
+        return false;
     }
 
+    m_currentFilePath = filePath;
     markClean();
-    m_settingsManager->addRecentFile(m_currentFilePath);
-    qDebug() << "Saved presentation to:" << m_currentFilePath;
+    m_settingsManager->addRecentFile(filePath);
+    qDebug() << "Saved presentation to:" << filePath;
+    return true;
 }
 
 void ControlWindow::saveAsPresentation()
@@ -1906,31 +1947,167 @@ void ControlWindow::saveAsPresentation()
     // Ensure .cly extension
     if (!filePath.endsWith(".cly", Qt::CaseInsensitive)) {
         filePath += ".cly";
+
+        // The file dialog only checked the name as typed. Without asking here,
+        // typing "Easter" would silently replace an existing Easter.cly.
+        if (QFileInfo(filePath).isFile()
+            && QMessageBox::question(this, tr("Replace File?"),
+                                     tr("%1 already exists. Do you want to replace it?")
+                                         .arg(QDir::toNativeSeparators(filePath)),
+                                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                != QMessageBox::Yes) {
+            return;
+        }
     }
 
-    m_currentFilePath = filePath;
-    savePresentation();
+    // Switches to the new file only if the write succeeds. Otherwise every
+    // later Save would keep going to a location that doesn't work.
+    writePresentation(filePath);
+}
+
+void ControlWindow::autosaveForRecovery()
+{
+    if (!m_isDirty || !m_hasPresentation)
+        return;
+
+    if (!m_recoveryStore.save(m_presentationModel->presentationToJson(), m_currentFilePath)) {
+        // No message box: this may happen in the middle of a service
+        statusBar()->showMessage(
+            tr("Crash recovery isn't working: your changes couldn't be backed up. "
+               "Save your presentation regularly."), 15000);
+    }
+}
+
+void ControlWindow::runStartupChecks()
+{
+    reportStorageProblems();
+    offerCrashRecovery();
+}
+
+void ControlWindow::reportStorageProblems()
+{
+    const struct {
+        QString name;
+        const JsonLibraryFile& file;
+    } libraries[] = {
+        {tr("Song library"), m_songLibrary->storage()},
+        {tr("Slide group library"), m_slideGroupLibrary->storage()},
+        {tr("Custom themes"), m_themeManager->storage()},
+        {tr("Media library"), m_mediaLibrary->storage()},
+    };
+
+    QStringList problems;
+    for (const auto& library : libraries) {
+        if (library.file.status() == JsonLibraryFile::Status::SetAside) {
+            problems << tr("%1: the file was damaged, so Clarity started with an empty one. "
+                           "The damaged file was kept and may be repairable:\n%2")
+                            .arg(library.name,
+                                 QDir::toNativeSeparators(library.file.preservedPath()));
+        } else if (library.file.status() == JsonLibraryFile::Status::Unavailable) {
+            problems << tr("%1: the file couldn't be read. To protect it, changes you make "
+                           "to it now will NOT be saved. Close any program that may be using "
+                           "the file, then restart Clarity:\n%2")
+                            .arg(library.name, QDir::toNativeSeparators(library.file.path()));
+        }
+    }
+
+    if (!m_unusableBiblePath.isEmpty()) {
+        problems << tr("Bibles: your Bible database couldn't be opened, so Bibles you imported "
+                       "are missing. If restarting doesn't help, move this file somewhere else "
+                       "and import them again:\n%1")
+                        .arg(QDir::toNativeSeparators(m_unusableBiblePath));
+    }
+
+    if (!problems.isEmpty())
+        QMessageBox::warning(this, tr("Some Data Couldn't Be Loaded"), problems.join("\n\n"));
+}
+
+void ControlWindow::offerCrashRecovery()
+{
+    // Usually zero or one, but postponed copies can add up
+    const QList<RecoveredPresentation> abandoned = m_recoveryStore.findAbandoned();
+    for (const RecoveredPresentation& recovered : abandoned) {
+        const QString name = recovered.originalPath.isEmpty()
+            ? tr("Untitled")
+            : QFileInfo(recovered.originalPath).fileName();
+
+        QMessageBox box(QMessageBox::Question, tr("Restore Unsaved Work?"),
+                        tr("Clarity closed unexpectedly while \"%1\" had unsaved changes.")
+                            .arg(name),
+                        QMessageBox::NoButton, this);
+        box.setInformativeText(
+            tr("Changes up to %1 can be restored. Your saved file isn't affected until you save.")
+                .arg(QLocale().toString(recovered.savedAt, QLocale::ShortFormat)));
+        QPushButton* restore = box.addButton(tr("Restore"), QMessageBox::AcceptRole);
+        QPushButton* notNow = box.addButton(tr("Not Now"), QMessageBox::RejectRole);
+        QPushButton* remove = box.addButton(tr("Delete"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(restore);
+        box.setEscapeButton(notNow);   // closing the box must never delete work
+        box.exec();
+
+        if (box.clickedButton() == remove) {
+            RecoveryStore::discard(recovered);
+        } else if (box.clickedButton() == restore) {
+            Presentation* presentation = Presentation::fromJson(
+                recovered.presentation, m_songLibrary, m_bibleDatabase, m_settingsManager);
+            presentation->setSettingsManager(m_settingsManager);
+            presentation->setThemeManager(m_themeManager);
+            showLoadedPresentation(presentation, recovered.originalPath);
+
+            // Still unsaved. Take our own copy before deleting the old one, so
+            // there is no moment at which another crash would lose the work.
+            markDirty();
+            if (m_recoveryStore.save(m_presentationModel->presentationToJson(),
+                                     m_currentFilePath)) {
+                RecoveryStore::discard(recovered);
+            }
+            return;   // One presentation at a time; the rest are offered next launch
+        }
+    }
 }
 
 void ControlWindow::initializeBibleDatabase()
 {
-    // Look for Bible database in standard locations
-    QStringList searchPaths;
+    // The database in use is the user's own copy, in their data folder.
+    //
+    // WHY: Clarity used to write imported Bibles into the bible.db in the
+    // program folder, which the installer replaced on every update, deleting
+    // them. That folder may also be read-only, which made importing fail.
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString personalPath = dataDir + "/data/bible.db";
 
-    // First check next to executable
-    QString appDir = QCoreApplication::applicationDirPath();
-    searchPaths << appDir + "/data/bible.db"
-                << appDir + "/bible.db";
+    // Everywhere else a database may be, most likely first
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/Clarity";
+    const QStringList searchPaths = {
+        appDir + "/data/bible.db",      // where the installer puts it
+        appDir + "/bible.db",
+        dataDir + "/bible.db",
+        configDir + "/data/bible.db",
+        configDir + "/bible.db",
+    };
 
-    // Check in app data directory
-    QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    searchPaths << dataDir + "/data/bible.db"
-                << dataDir + "/bible.db";
+    // First run: start from the database used until now. That also carries over
+    // Bibles an older version imported into the program folder.
+    if (!QFile::exists(personalPath)) {
+        for (const QString& path : searchPaths) {
+            if (QFile::exists(path)) {
+                // On failure we use the original below and try again next launch
+                BibleDatabase::copyDatabaseFile(path, personalPath);
+                break;
+            }
+        }
+    }
 
-    // Check in config directory
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/Clarity";
-    searchPaths << configDir + "/data/bible.db"
-                << configDir + "/bible.db";
+    if (QFile::exists(personalPath)) {
+        if (m_bibleDatabase->initialize(personalPath)) {
+            qDebug() << "Bible database loaded from:" << personalPath;
+            return;
+        }
+        // Keep the file, since it may hold imports, and tell the user in
+        // runStartupChecks(). Scripture still works from the installed copy.
+        m_unusableBiblePath = personalPath;
+    }
 
     for (const QString& path : searchPaths) {
         if (QFile::exists(path)) {

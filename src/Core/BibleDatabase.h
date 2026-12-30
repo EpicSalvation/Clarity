@@ -75,6 +75,13 @@ public:
     bool initialize(const QString& dbPath);
 
     /**
+     * @brief Copy a (closed) database file, creating the folder if needed
+     *
+     * The destination is always writable and is never left half-written.
+     */
+    static bool copyDatabaseFile(const QString& source, const QString& destination);
+
+    /**
      * @brief Check if database is ready for queries
      */
     bool isValid() const;

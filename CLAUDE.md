@@ -105,6 +105,14 @@ clarity/
   website, and `-Check` to verify. CI runs the `-Check`.
 - See "Releasing" in README.md for the full procedure.
 
+### Protecting User Data
+- Load and save JSON library files through `JsonLibraryFile`. Never write over a
+  file that couldn't be read.
+- Never store user data in the program folder; the installer owns it.
+- Use `markClean()` rather than setting `m_isDirty = false`; it also removes the
+  crash-recovery copy.
+- Run `ctest --test-dir build --output-on-failure` after changing any of this.
+
 ### Error Handling
 - Never silently fail; log errors with `qWarning()` or `qCritical()`
 - IPC disconnection: output keeps displaying current slide, control shows status

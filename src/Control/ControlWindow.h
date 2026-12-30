@@ -23,6 +23,7 @@
 #include "Core/EsvApiClient.h"
 #include "Core/ApiBibleClient.h"
 #include "Core/UpdateChecker.h"
+#include "Core/RecoveryStore.h"
 #include "ProcessManager.h"
 #include "SlideGridDelegate.h"
 #include "SlideGridView.h"
@@ -37,6 +38,7 @@
 #include <QLabel>
 #include <QShortcut>
 #include <QToolBar>
+#include <QTimer>
 
 namespace Clarity {
 
@@ -55,6 +57,15 @@ public:
     explicit ControlWindow(QWidget* parent = nullptr);
     ~ControlWindow();
 
+public slots:
+    /**
+     * @brief Report library problems and offer to restore work lost in a crash
+     *
+     * Call once, after the window is shown. Kept out of the constructor
+     * because it opens message boxes, which need a window to belong to.
+     */
+    void runStartupChecks();
+
 protected:
     void closeEvent(QCloseEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -65,6 +76,7 @@ private slots:
     void openPresentation();
     void savePresentation();
     void saveAsPresentation();
+    void autosaveForRecovery();
 
     // Navigation and control
     void onPrevSlide();
@@ -173,6 +185,10 @@ private:
     void broadcastCurrentSlide();
     void updateWindowTitle();
     bool promptSaveIfDirty();
+    bool writePresentation(const QString& filePath);  ///< Save to filePath and make it the current file
+    void showLoadedPresentation(Presentation* presentation, const QString& filePath);
+    void reportStorageProblems();
+    void offerCrashRecovery();
     void markDirty();
     void markClean();
     void updatePreviewStates();
@@ -243,6 +259,11 @@ private:
     QString m_currentFilePath;
     bool m_isDirty;
     bool m_hasPresentation = false;
+
+    // Crash recovery
+    RecoveryStore m_recoveryStore;       ///< On-disk copy of unsaved work
+    QTimer* m_autosaveTimer;             ///< Runs only while there is unsaved work
+    QString m_unusableBiblePath;         ///< Personal bible.db that couldn't be opened, if any
 
     // Display state tracking for toggle shortcuts
     bool m_isBlackout = false;

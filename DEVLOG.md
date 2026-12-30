@@ -4,6 +4,60 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Data-Loss Fixes and Crash Recovery
+
+### Summary
+Fixed the ways Clarity could destroy a user's data: a damaged library file was overwritten with an empty one, imported Bibles were deleted by every update, and unsaved work was lost in a crash. Added the project's first automated tests.
+
+### Work Completed
+
+**Library files (`JsonLibraryFile`, new)**
+- Songs, slide groups, custom themes and the media index all treated "can't read the file" as "the library is empty", and the next save replaced the file. For songs and slide groups, closing the app was enough. Reproduced with a 30-song library and one damaged spot.
+- All four now share one class. A damaged file is renamed to `<name>.damaged-<timestamp>` and never overwritten. A file that can't be opened (locked, no permission) stays put, and saving that library is disabled for the session.
+- Either case is reported in a message box at startup, with the file's location.
+
+**Bible database**
+- The database in use is now `<AppData>/data/bible.db`, copied on first run from whichever database was used before, so earlier imports carry over.
+- `installer/clarity.iss` no longer replaces an existing `bible.db`. This matters for the first update from an older version, where the installer runs before the app can make its copy.
+- If the personal copy can't be opened, the installed one is used and the user is told.
+
+**Crash recovery (`RecoveryStore`, new)**
+- Unsaved changes are written to `<AppData>/recovery/` within 5 seconds. After a crash, the next launch offers Restore / Not Now / Delete.
+
+**Save As**
+- A failed Save As no longer redirects later saves to the location that failed.
+- Asks before replacing a file when `.cly` was added to the typed name; the file dialog can't check that case.
+
+**Tests (`tests/`, new)**
+- `LibrarySafetyTest` and `ControlWindowDataSafetyTest`, run through CTest.
+
+### Technical Decisions
+- **Recovery copy instead of autosaving the .cly**: autosaving over the real file would commit edits the user may be about to discard.
+- **Lock file per running instance**: a second Clarity must not offer the first one's open work as "lost". `QLockFile` detects a dead owner.
+- **Fixed 5 s delay, not restarted by each edit**: otherwise continuous editing would never be backed up. The write happens on the control UI thread; the output runs in its own process and is unaffected.
+- **Rename rather than copy a damaged file**: can't half-finish, and the same damage isn't reported on every launch.
+
+### Testing
+- The regression tests were checked against the code without the fixes, or with a fix removed, to confirm they fail. The crash tests start a second process and kill it.
+- The built app was run under Xvfb with a damaged `songs.json` and an abandoned recovery file.
+- Built with Qt 6.9 on Linux, using a temporary local patch: `SlideFilterProxyModel.cpp` calls `endFilterChange()`, which needs Qt 6.10, although README and CLAUDE.md say 6.5+.
+
+### Issues/Blockers
+- Not tested on Windows. The `clarity.iss` change has not been compiled or run; test an update over an older version with an imported Bible before releasing.
+- A damaged library starts empty; repairing the preserved file is manual.
+- Because the personal `bible.db` is only created once, future changes to the stock database won't reach existing users without a migration step. The stock file has not changed since before the first release.
+- New messages are not translated yet (es, de, fr).
+- The tests don't run in CI yet.
+
+### Next Steps
+- Verify the installer update path on Windows.
+- Run the tests in CI.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-07-08 - UI Modernization Pass
 
 ### Summary
