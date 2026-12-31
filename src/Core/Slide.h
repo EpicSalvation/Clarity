@@ -12,6 +12,13 @@
 
 namespace Clarity {
 
+/// @p fallback if @p value is missing or not a color. An invalid QColor would
+/// be drawn black, which makes text unreadable.
+QColor colorFromJson(const QJsonValue& value, const char* fallback);
+
+/// The default size if @p value is missing or not a usable size
+int fontSizeFromJson(const QJsonValue& value);
+
 /**
  * @brief A single color stop in a gradient (position + color)
  */

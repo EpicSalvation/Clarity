@@ -105,6 +105,11 @@ add_executable(CcliReportTest CcliReportTest.cpp TestSupport.h)
 target_link_libraries(CcliReportTest PRIVATE ClarityControlForTests)
 add_test(NAME CcliReport COMMAND CcliReportTest)
 
+# Slides saved and opened again.
+add_executable(SlideJsonTest SlideJsonTest.cpp TestSupport.h)
+target_link_libraries(SlideJsonTest PRIVATE ClarityCore Qt6::Test)
+add_test(NAME SlideJson COMMAND SlideJsonTest)
+
 # These only write to folders of their own, so they may overlap. A damaged
 # file must not make an import run forever.
 set_tests_properties(SongImport BibleReference BibleImporter PROPERTIES
@@ -123,7 +128,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

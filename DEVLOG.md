@@ -4,6 +4,36 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Slide Save and Load Tests
+
+### Summary
+Tests that a slide is the same after saving and opening it. Two bugs turned up, and both are fixed.
+
+### Work Completed
+- **Effects that are switched off** (shadow, overlay, text container, text band) lost their colors and sizes when a presentation was saved, and also with undo. They came back with the defaults when switched on again. Now they are always saved, as was already the case for the styles of songs and scripture.
+- **Damaged files:** something that isn't a color was drawn black, which could make text unreadable, and a font size of 0 was accepted. Both get the default now, with a warning in the log. An unreadable transition duration meant "instant" and now means "use the default".
+
+### Technical Decisions
+- **`colorFromJson()` and `fontSizeFromJson()`** read these values for slides, text zones and styles. A missing value is normal in older files and isn't logged.
+- **The displays get the settings of switched-off effects too.** They all check whether the effect is on.
+
+### Testing
+- New `SlideJsonTest`: every field of slides, text zones and styles, for each background type; old and damaged files; presentations and the slide group library. It names the fields that differ. The tests of both bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- `createdDate` in a `.cly` is the time of the last save, not of creation. Nothing reads it yet.
+- Settings of an unused background type (such as a gradient's colors after switching to a solid color) are still not saved.
+- Themes read their colors without these checks.
+
+### Next Steps
+- Tests of the messages between processes.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Bible Importer and CCLI Report Tests
 
 ### Summary

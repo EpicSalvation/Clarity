@@ -246,20 +246,20 @@ struct SlideStyle {
     /** @brief Read legibility fields from a JSON object */
     void readLegibilityJson(const QJsonObject& json) {
         dropShadowEnabled = json["dropShadowEnabled"].toBool(true);
-        dropShadowColor = QColor(json["dropShadowColor"].toString("#000000"));
+        dropShadowColor = colorFromJson(json["dropShadowColor"], "#000000");
         dropShadowOffsetX = json["dropShadowOffsetX"].toInt(2);
         dropShadowOffsetY = json["dropShadowOffsetY"].toInt(2);
         dropShadowBlur = json["dropShadowBlur"].toInt(0);
         overlayEnabled = json["overlayEnabled"].toBool(false);
-        overlayColor = QColor(json["overlayColor"].toString("#80000000"));
+        overlayColor = colorFromJson(json["overlayColor"], "#80000000");
         overlayBlur = json["overlayBlur"].toInt(0);
         textContainerEnabled = json["textContainerEnabled"].toBool(false);
-        textContainerColor = QColor(json["textContainerColor"].toString("#80000000"));
+        textContainerColor = colorFromJson(json["textContainerColor"], "#80000000");
         textContainerPadding = json["textContainerPadding"].toInt(20);
         textContainerRadius = json["textContainerRadius"].toInt(8);
         textContainerBlur = json["textContainerBlur"].toInt(0);
         textBandEnabled = json["textBandEnabled"].toBool(false);
-        textBandColor = QColor(json["textBandColor"].toString("#80000000"));
+        textBandColor = colorFromJson(json["textBandColor"], "#80000000");
         textBandBlur = json["textBandBlur"].toInt(0);
     }
 };
