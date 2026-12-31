@@ -41,6 +41,8 @@ public:
                                VideoThumbnailGenerator* thumbnailGen, QWidget* parent = nullptr);
 
     void setSlide(const Slide& slide);
+    /// The time of the slide's group, which applies if the slide has none
+    void setGroupAutoAdvance(int seconds);
     Slide slide() const;
 
 private slots:

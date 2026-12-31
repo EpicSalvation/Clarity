@@ -174,6 +174,7 @@ private slots:
     void toggleAutoAdvancePause();
     void toggleAutoAdvanceEnabled();
     void onSetSlideAutoAdvance();
+    void onSetGroupAutoAdvance();
 
     // Remote control
     void onRemoteNavigation(const QString& action);
@@ -246,6 +247,7 @@ private:
     void updatePreviewStates();
     void applySlidePreviewSize(const QString& size);
     void startAutoAdvanceForCurrentSlide();
+    int groupAutoAdvance(int flatIndex) const;   ///< Of the item the slide is in; 0 if none
     void updateAutoAdvanceForAudience();   ///< After a display appeared or went away
     void broadcastAutoAdvanceState();
     void autoSyncCurrentGroupToLibrary();

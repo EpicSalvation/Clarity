@@ -20,6 +20,7 @@ struct LibrarySlideGroup {
     int id = 0;
     QString name;
     QList<Slide> slides;
+    int defaultAutoAdvanceDuration = 0;   ///< See PresentationItem
     QDateTime dateAdded;
     QDateTime lastUsed;
 

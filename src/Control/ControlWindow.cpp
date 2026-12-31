@@ -443,6 +443,9 @@ void ControlWindow::setupUI()
     m_slideMenu->addAction(tr("Apply Theme to Current Slide..."), this, &ControlWindow::onApplyThemeToSlide);
     m_slideMenu->addAction(tr("Apply Theme to &Group..."), QKeySequence("Ctrl+Shift+T"), this, &ControlWindow::onApplyThemeToGroup);
     m_slideMenu->addAction(tr("Clone &Format to Group"), QKeySequence("Ctrl+Shift+F"), this, &ControlWindow::onCloneFormatToGroup);
+    m_slideMenu->addSeparator();
+    m_slideMenu->addAction(tr("Set Auto-Advance..."), this, &ControlWindow::onSetSlideAutoAdvance);
+    m_slideMenu->addAction(tr("Set Auto-Advance for Group..."), this, &ControlWindow::onSetGroupAutoAdvance);
 
     // View menu
     m_viewMenu = menuBar->addMenu(tr("&View"));
@@ -1864,6 +1867,8 @@ void ControlWindow::addSlideWithTemplate(SlideTemplate tmpl)
     // Let the user fill in content before committing
     SlideEditorDialog dialog(m_settingsManager, m_mediaLibrary, m_thumbnailGenerator, this);
     dialog.setSlide(newSlide);
+    if (currentGroup)
+        dialog.setGroupAutoAdvance(currentGroup->defaultAutoAdvanceDuration());
     if (dialog.exec() != QDialog::Accepted) return;
 
     saveUndoSnapshot(tr("Add Slide"));
@@ -1906,6 +1911,7 @@ void ControlWindow::onEditSlide()
     // Open editor dialog
     SlideEditorDialog dialog(m_settingsManager, m_mediaLibrary, m_thumbnailGenerator, this);
     dialog.setSlide(currentSlide);
+    dialog.setGroupAutoAdvance(groupAutoAdvance(index));
 
     if (dialog.exec() == QDialog::Accepted) {
         saveUndoSnapshot(tr("Edit Slide"));
@@ -2096,6 +2102,9 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
     QAction* autoAdvanceAction = contextMenu.addAction(tr("Set Auto-Advance..."));
     connect(autoAdvanceAction, &QAction::triggered, this, &ControlWindow::onSetSlideAutoAdvance);
 
+    QAction* groupAutoAdvanceAction = contextMenu.addAction(tr("Set Auto-Advance for Group..."));
+    connect(groupAutoAdvanceAction, &QAction::triggered, this, &ControlWindow::onSetGroupAutoAdvance);
+
     // Enable/disable actions based on whether a slide is selected
     bool hasSelection = index.isValid();
     editAction->setEnabled(hasSelection);
@@ -2104,6 +2113,7 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
     applyThemeToGroupAction->setEnabled(hasSelection);
     cloneFormatAction->setEnabled(hasSelection);
     autoAdvanceAction->setEnabled(hasSelection);
+    groupAutoAdvanceAction->setEnabled(hasSelection);
 
     // Section operations for song slides
     if (hasSelection) {
@@ -2271,12 +2281,14 @@ void ControlWindow::onSetSlideAutoAdvance()
     int flatIndex = sourceIndex.row();
     if (explainAutomaticSlide(flatIndex)) return;
     Slide slide = presentation->slideAt(flatIndex);
+    const int groupTime = groupAutoAdvance(flatIndex);
 
     bool ok;
     int duration = QInputDialog::getInt(
         this,
         tr("Set Auto-Advance"),
-        tr("Duration in seconds (0 = disabled):"),
+        groupTime > 0 ? tr("Duration in seconds (0 = use the group's %1 seconds):").arg(groupTime)
+                      : tr("Duration in seconds (0 = disabled):"),
         slide.autoAdvanceDuration(),
         0, 300, 1, &ok);
 
@@ -2286,6 +2298,47 @@ void ControlWindow::onSetSlideAutoAdvance()
     slide.setAutoAdvanceDuration(duration);
     presentation->updateSlide(flatIndex, slide);
     markDirty();
+}
+
+void ControlWindow::onSetGroupAutoAdvance()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!presentation) return;
+
+    const int viewedSlide = presentation->viewedSlideIndex();
+    if (viewedSlide >= 0 && explainAutomaticSlide(viewedSlide)) return;
+
+    PresentationItem* item = presentation->itemAt(presentation->viewedItemIndex());
+    if (!item) {
+        QMessageBox::information(this, tr("No Slide Selected"),
+                                 tr("Please select a slide to identify the group."));
+        return;
+    }
+
+    // While the dialog is open, a clicker or the phone can change slides, but
+    // not the playlist, so the item stays valid
+    bool ok;
+    const int duration = QInputDialog::getInt(
+        this,
+        tr("Set Auto-Advance for Group"),
+        tr("Seconds for each slide of \"%1\" (0 = disabled).\n"
+           "Slides with a duration of their own keep it.").arg(item->displayName()),
+        item->defaultAutoAdvanceDuration(),
+        0, 300, 1, &ok);
+
+    if (!ok || duration == item->defaultAutoAdvanceDuration()) return;
+
+    saveUndoSnapshot(tr("Set Auto-Advance for Group"));
+    item->setDefaultAutoAdvanceDuration(duration);
+    markDirty();
+}
+
+int ControlWindow::groupAutoAdvance(int flatIndex) const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    const SlidePosition position = presentation->positionForFlatIndex(flatIndex);
+    PresentationItem* item = position.isValid() ? presentation->itemAt(position.itemIndex) : nullptr;
+    return item ? item->defaultAutoAdvanceDuration() : 0;
 }
 
 int ControlWindow::autoAdvanceDuration() const
@@ -3249,6 +3302,7 @@ void ControlWindow::onUpdateLibraryGroup()
     if (libGroup.id == 0) return;  // Not found
 
     libGroup.slides = groupItem->cachedSlides();
+    libGroup.defaultAutoAdvanceDuration = groupItem->defaultAutoAdvanceDuration();
     libGroup.name = groupItem->name();
     libGroup.lastUsed = QDateTime::currentDateTime();
     m_slideGroupLibrary->updateGroup(libId, libGroup);
@@ -3273,6 +3327,7 @@ void ControlWindow::autoSyncCurrentGroupToLibrary()
     if (libGroup.id == 0) return;
 
     libGroup.slides = groupItem->cachedSlides();
+    libGroup.defaultAutoAdvanceDuration = groupItem->defaultAutoAdvanceDuration();
     libGroup.name = groupItem->name();
     libGroup.lastUsed = QDateTime::currentDateTime();
     m_slideGroupLibrary->updateGroup(libId, libGroup);
@@ -3291,6 +3346,7 @@ void ControlWindow::onInsertSlideGroupFromLibrary(int groupId)
     // Deep copy: create a new SlideGroupItem from the library group's slides
     SlideGroupItem* groupItem = new SlideGroupItem(group.name, group.slides);
     groupItem->setLibraryGroupId(groupId);
+    groupItem->setDefaultAutoAdvanceDuration(group.defaultAutoAdvanceDuration);
 
     const int insertItemIndex = newItemIndex();
 
@@ -3325,6 +3381,7 @@ void ControlWindow::onSaveCurrentGroupToLibrary()
     LibrarySlideGroup group;
     group.name = name;
     group.slides = slides;
+    group.defaultAutoAdvanceDuration = item->defaultAutoAdvanceDuration();
     group.dateAdded = QDateTime::currentDateTime();
 
     m_slideGroupLibrary->addGroup(group);

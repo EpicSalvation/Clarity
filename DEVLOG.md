@@ -4,6 +4,36 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Setting Group-Level Auto-Advance
+
+### Summary
+The time after which every slide of a song, passage or slide group advances can now be set. The countdown and the file format supported it since February, but the user interface was missing.
+
+### Work Completed
+- **"Set Auto-Advance for Group..."** in the Slide menu and in the context menu of slides, with undo. It takes effect at once if the group is live. "Set Auto-Advance..." is in the Slide menu now, too.
+- **Slides of such a group:** the prompt and the slide editor said that 0 means "disabled". They name the time of the group now.
+- **Slide group library** stores the time, also with "Update in Library" and automatic sync.
+- **Reordering the slides of a scripture passage** turns it into a slide group, which lost the time.
+
+### Technical Decisions
+- **Slides with a time of their own keep it.** 0 still means "use the group's time", as in existing files.
+
+### Testing
+- Added to `AutoAdvanceTest`, written before the feature.
+- Full suite on Windows.
+
+### Issues/Blockers
+- A single slide of a timed group can't be set to wait for the operator.
+- The new texts aren't translated yet.
+
+### Next Steps
+- Tests of the ESV and API.Bible replies.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Auto-Advance Tests
 
 ### Summary
@@ -22,7 +52,7 @@ Tests of the countdown and of when slides advance by themselves. Three bugs turn
 - Full suite on Windows.
 
 ### Issues/Blockers
-- The README mentions group-level timers. They work and are saved, but nothing in the user interface sets them.
+- The README mentions group-level timers. They work and are saved, but nothing in the user interface sets them. (Added since, see above.)
 - Pausing starts the current second again, so each pause can add up to a second.
 
 ### Next Steps

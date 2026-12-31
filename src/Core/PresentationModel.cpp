@@ -331,9 +331,12 @@ bool PresentationModel::dropMimeData(const QMimeData* data, Qt::DropAction actio
 
         slides.move(sourcePos.slideInItem, adjustedTarget.slideInItem);
 
+        auto* group = new SlideGroupItem(name, slides);
+        group->setDefaultAutoAdvanceDuration(item->defaultAutoAdvanceDuration());
+
         m_resetting = true;
         beginResetModel();
-        m_presentation->replaceItem(itemIndex, new SlideGroupItem(name, slides));
+        m_presentation->replaceItem(itemIndex, group);
         endResetModel();
         m_resetting = false;
 

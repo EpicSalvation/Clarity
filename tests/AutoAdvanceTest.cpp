@@ -15,18 +15,27 @@
 #include "Core/AutoAdvanceTimer.h"
 #include "Core/IpcClient.h"
 #include "Core/IpcServer.h"
+#include "Core/ItemListModel.h"
 #include "Core/Presentation.h"
 #include "Core/PresentationModel.h"
+#include "Core/ScriptureItem.h"
 #include "Core/SlideGroupItem.h"
+#include "Core/SlideGroupLibrary.h"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
+#include <QInputDialog>
+#include <QJsonArray>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QTest>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 
 using namespace Clarity;
@@ -98,6 +107,46 @@ public:
     void press(const char* slot)
     {
         QVERIFY(QMetaObject::invokeMethod(&window, slot, Qt::DirectConnection));
+    }
+    void view(int item)
+    {
+        const QModelIndex index = window.findChild<ItemListModel*>()->index(item);
+        QVERIFY(QMetaObject::invokeMethod(&window, "onItemClicked", Qt::DirectConnection,
+                                          Q_ARG(QModelIndex, index)));
+        QCOMPARE(model->presentation()->viewedItemIndex(), item);
+    }
+    /// Runs a command that opens a dialog, and does something with the dialog
+    void inDialog(const char* slot, const std::function<void(QDialog*)>& react)
+    {
+        bool opened = false;
+        QTimer poll;
+        QObject::connect(&poll, &QTimer::timeout, [&] {
+            if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                poll.stop();
+                opened = true;
+                react(dialog);
+                if (dialog->isVisible())   // a failed check must not hang the test
+                    dialog->reject();
+            }
+        });
+        poll.start(10);
+        press(slot);
+        QVERIFY(opened);
+    }
+    void setGroupTime(int seconds, QString* question = nullptr)
+    {
+        inDialog("onSetGroupAutoAdvance", [=](QDialog* dialog) {
+            auto* input = qobject_cast<QInputDialog*>(dialog);
+            QVERIFY(input);
+            if (question)
+                *question = input->labelText();
+            input->setIntValue(seconds);
+            input->accept();
+        });
+    }
+    int groupTime(int item) const
+    {
+        return model->presentation()->itemAt(item)->defaultAutoAdvanceDuration();
     }
     int live() const { return model->presentation()->currentSlideIndex(); }
 
@@ -326,6 +375,135 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(service.live(), 0);
         QVERIFY(!service.timer->isActive());
+    }
+
+    // === Setting the time of a group ===
+
+    void groupTimeIsSetFromTheMenu()
+    {
+        Service service({});
+        auto* group = new SlideGroupItem("Notices", {Slide("one"), Slide("two")});
+        service.model->insertItem(1, group);
+        service.press("onNextSlide");
+        QVERIFY(!service.timer->isActive());
+
+        QString question;
+        service.setGroupTime(20, &question);
+        QVERIFY2(question.contains("Notices"), qPrintable(question));
+        QCOMPARE(service.groupTime(1), 20);
+        QTRY_COMPARE(service.timer->totalDuration(), 20);   // it is live
+        QVERIFY(service.window.isWindowModified() || service.window.windowTitle().contains('*'));
+
+        service.setGroupTime(0);
+        QCOMPARE(service.groupTime(1), 0);
+        QTRY_VERIFY(!service.timer->isActive());
+
+        service.press("onUndo");
+        QCOMPARE(service.groupTime(1), 20);
+        service.press("onUndo");
+        QCOMPARE(service.groupTime(1), 0);
+    }
+
+    void cancelledGroupTimeChangesNothing()
+    {
+        Service service({});
+        auto* group = new SlideGroupItem("Group", {Slide("one")});
+        group->setDefaultAutoAdvanceDuration(9);
+        service.model->insertItem(1, group);
+        service.view(1);
+        service.inDialog("onSetGroupAutoAdvance", [](QDialog* dialog) {
+            auto* input = qobject_cast<QInputDialog*>(dialog);
+            QVERIFY(input);
+            QCOMPARE(input->intValue(), 9);
+            input->setIntValue(30);
+            input->reject();
+        });
+        QCOMPARE(service.groupTime(1), 9);
+    }
+
+    void groupTimeIsInTheSlideMenu()
+    {
+        Service service({});
+        for (QAction* action : service.window.findChildren<QAction*>())
+            if (action->text().remove('&') == "Set Auto-Advance for Group...")
+                return;
+        QFAIL("not found");
+    }
+
+    /// "0 = disabled" would be wrong for a slide of a group with a time
+    void slideSaysWhatZeroMeans()
+    {
+        Service service({});
+        auto* group = new SlideGroupItem("Group", {Slide("one")});
+        group->setDefaultAutoAdvanceDuration(12);
+        service.model->insertItem(1, group);
+
+        QStringList texts;
+        for (int item : {0, 1}) {
+            service.view(item);
+            service.inDialog("onSetSlideAutoAdvance", [&texts](QDialog* dialog) {
+                texts << qobject_cast<QInputDialog*>(dialog)->labelText();
+                dialog->reject();
+            });
+            service.inDialog("onEditSlide", [&texts](QDialog* dialog) {
+                for (QSpinBox* box : dialog->findChildren<QSpinBox*>())
+                    if (box->toolTip().startsWith("Auto-advance"))
+                        texts << box->text();
+                dialog->reject();
+            });
+        }
+        QCOMPARE(texts.size(), 4);
+        QVERIFY(texts[0].contains("disabled"));
+        QCOMPARE(texts[1], QString("Disabled"));
+        QVERIFY2(texts[2].contains("12") && !texts[2].contains("disabled"), qPrintable(texts[2]));
+        QVERIFY2(texts[3].contains("12"), qPrintable(texts[3]));
+    }
+
+    void groupTimeIsKeptInTheLibrary()
+    {
+        Service service({});
+        auto* group = new SlideGroupItem("Notices", {Slide("one"), Slide("two")});
+        group->setDefaultAutoAdvanceDuration(15);
+        service.model->insertItem(1, group);
+        service.view(1);
+        service.inDialog("onSaveCurrentGroupToLibrary", [](QDialog* dialog) { dialog->accept(); });
+
+        SlideGroupLibrary library;   // as after a restart
+        QVERIFY(library.loadLibrary());
+        QCOMPARE(library.groupCount(), 1);
+        const int id = library.allGroups().first().id;
+        QMetaObject::invokeMethod(&service.window, "onInsertSlideGroupFromLibrary",
+                                  Qt::DirectConnection, Q_ARG(int, id));
+        QCOMPARE(service.model->presentation()->itemCount(), 3);
+        QCOMPARE(service.groupTime(2), 15);
+
+        // "Update in Library"
+        service.view(2);
+        service.setGroupTime(25);
+        service.press("onUpdateLibraryGroup");
+        QVERIFY(library.loadLibrary());
+        QCOMPARE(LibrarySlideGroup::fromJson(library.getGroup(id).toJson())
+                     .defaultAutoAdvanceDuration, 25);
+    }
+
+    /// The passage becomes a slide group then
+    void groupTimeSurvivesReorderingScripture()
+    {
+        Service service({});
+        auto* passage = ScriptureItem::fromJson(
+            {{"type", "scripture"}, {"reference", "John 3:16-17"}, {"translation", "KJV"},
+             {"oneVersePerSlide", true}, {"defaultAutoAdvanceDuration", 8},
+             {"verses", QJsonArray{
+                 QJsonObject{{"book", "John"}, {"chapter", 3}, {"verse", 16}, {"text", "For God"}},
+                 QJsonObject{{"book", "John"}, {"chapter", 3}, {"verse", 17}, {"text", "Sent not"}}}}},
+            nullptr, nullptr);
+        QVERIFY(passage);
+        service.model->insertItem(1, passage);
+        QVERIFY(passage->slideCount() >= 2);
+        std::unique_ptr<QMimeData> dragged(service.model->mimeData({service.model->index(1)}));
+        QVERIFY(service.model->dropMimeData(dragged.get(), Qt::MoveAction, 3, 0, {}));
+        QVERIFY(qobject_cast<SlideGroupItem*>(service.model->presentation()->itemAt(1)));
+        QCOMPARE(service.groupTime(1), 8);
     }
 
     // === Who sees the countdown ===

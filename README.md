@@ -103,7 +103,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Global undo/redo** for all presentation edits
 - **Presenter notes** for each slide
 - **Confidence monitor** support
-- **Slide auto-advance** with per-slide and group-level timers
+- **Slide auto-advance** with per-slide and group-level timers (Slide menu, or right-click a slide)
 - Save/load presentations (.cly format)
 - **Crash recovery** - unsaved work is backed up within seconds and offered again after a crash
 - **Sleep prevention** - Windows and macOS keep the computer and projector on while the output is showing

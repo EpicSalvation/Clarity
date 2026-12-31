@@ -686,6 +686,14 @@ void SlideEditorDialog::setSlide(const Slide& slide)
     m_updatingFromZone = false;
 }
 
+void SlideEditorDialog::setGroupAutoAdvance(int seconds)
+{
+    if (seconds <= 0) return;
+    m_autoAdvanceSpinBox->setSpecialValueText(tr("Group: %1 sec").arg(seconds));
+    m_autoAdvanceSpinBox->setToolTip(
+        tr("Auto-advance after this many seconds (0 = use the time of the group)"));
+}
+
 Slide SlideEditorDialog::slide() const
 {
     Slide s = m_canvas->slide();
