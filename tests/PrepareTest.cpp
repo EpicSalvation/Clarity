@@ -591,8 +591,13 @@ private slots:
     {
         // Rearranged scripture is replaced by a slide group
         Service service;
+        // A copy, because opening a Bible can upgrade the file
+        QTemporaryDir folder;
+        const QString biblePath = folder.filePath("bible.db");
+        QVERIFY(QFile::copy(CLARITY_STOCK_BIBLE, biblePath));
+        QVERIFY(QFile::setPermissions(biblePath, QFile::ReadOwner | QFile::WriteOwner));
         BibleDatabase bible;
-        QVERIFY(bible.initialize(CLARITY_STOCK_BIBLE));
+        QVERIFY(bible.initialize(biblePath));
         auto* passage = new ScriptureItem("John 3:16-18", "KJV", &bible);
         passage->setOneVersePerSlide(true);
         service.model->insertItem(4, passage);

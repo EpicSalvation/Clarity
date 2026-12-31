@@ -12,6 +12,7 @@ The LIVE badges in the playlist and the slide grid are only shown while an outpu
 ### Work Completed
 - `ControlWindow::updatePreviewStates()` switches the badges of `PlaylistDelegate` and `SlideGridDelegate`. It already runs whenever a display connects, disconnects, or is shown or hidden.
 - `hasAudienceOutput()` is the one answer to whether there is an audience, also for the CCLI report.
+- `PrepareTest` uses a copy of `data/bible.db`. Before, every run changed the file in the source folder, because opening it upgrades the schema.
 
 ### Technical Decisions
 - **NDI counts as an output**, the confidence monitor doesn't, as in the CCLI report.

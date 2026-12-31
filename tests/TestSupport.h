@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QString>
 
@@ -21,7 +22,9 @@ namespace TestSupport {
 
 /// Redirect all storage away from the real user profile. Call before creating
 /// any Clarity object.
-inline void isolateStorage()
+/// Settings start out empty, because those of the previous test program are
+/// still there. A process started by a test keeps them: they are its parent's.
+inline void isolateStorage(bool keepSettings = false)
 {
     // QStandardPaths now returns throwaway ".qttest"-style locations.
     QStandardPaths::setTestModeEnabled(true);
@@ -30,6 +33,8 @@ inline void isolateStorage()
     // SettingsManager keys on these names, so a different name isolates it too.
     QCoreApplication::setOrganizationName("ClarityTests");
     QCoreApplication::setApplicationName("ClarityTests");
+    if (!keepSettings)
+        QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).clear();
 }
 
 /// Folder holding songs.json, slidegroups.json and themes.json.
