@@ -1749,13 +1749,18 @@ void ControlWindow::saveUndoSnapshot(const QString& description)
 {
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
-    m_undoManager->pushSnapshot(presentation->toJson(), description);
+    m_undoManager->pushSnapshot(presentation->snapshot(), description);
 }
 
-void ControlWindow::restoreFromSnapshot(const QJsonObject& snapshot)
+void ControlWindow::restoreFromSnapshot(PresentationSnapshot snapshot)
 {
-    Presentation* restored = Presentation::fromJson(
-        snapshot, m_songLibrary, m_bibleDatabase, m_settingsManager);
+    Presentation* restored = nullptr;
+    {
+        // Only for reading the snapshot. The displays need real pictures.
+        const PictureJson::Sharing sharing(snapshot.pictures);
+        restored = Presentation::fromJson(
+            snapshot.json, m_songLibrary, m_bibleDatabase, m_settingsManager);
+    }
     restored->setSettingsManager(m_settingsManager);
     restored->setThemeManager(m_themeManager);
     restored->followSlidesOf(*m_presentationModel->presentation());
@@ -1778,8 +1783,8 @@ void ControlWindow::onUndo()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    QJsonObject previous = m_undoManager->undo(presentation->toJson());
-    if (previous.isEmpty()) return;
+    const PresentationSnapshot previous = m_undoManager->undo(presentation->snapshot());
+    if (previous.json.isEmpty()) return;
 
     restoreFromSnapshot(previous);
 }
@@ -1791,8 +1796,8 @@ void ControlWindow::onRedo()
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    QJsonObject next = m_undoManager->redo(presentation->toJson());
-    if (next.isEmpty()) return;
+    const PresentationSnapshot next = m_undoManager->redo(presentation->snapshot());
+    if (next.json.isEmpty()) return;
 
     restoreFromSnapshot(next);
 }

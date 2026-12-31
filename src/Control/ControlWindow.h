@@ -248,7 +248,7 @@ private:
     void startAutoAdvanceForCurrentSlide();
     void broadcastAutoAdvanceState();
     void autoSyncCurrentGroupToLibrary();
-    void restoreFromSnapshot(const QJsonObject& snapshot);
+    void restoreFromSnapshot(PresentationSnapshot snapshot);
     void showStartupScreen();
     void showEditingUI();
     void openFile(const QString& filePath);

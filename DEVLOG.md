@@ -4,6 +4,38 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Undo Shares Pictures
+
+### Summary
+Undo kept up to 50 copies of every picture in the presentation. Now each picture is in memory once, however many steps there are.
+
+### Work Completed
+- Undo steps refer to pictures instead of containing them as text (`PictureJson`, `Presentation::snapshot()`).
+- Edits no longer wait for all pictures to be converted.
+- Undo and redo don't make new copies of the pictures either.
+
+### Technical Decisions
+- **Snapshots of the whole presentation stay.** They are simple and proven, and only the pictures were large.
+- **Sharing is switched on for a moment by an object** (`PictureJson::Sharing`), not passed as a parameter. Otherwise every `toJson()` and `fromJson()` between the presentation and its slides would need one.
+- **Still 50 steps**, and no memory limit.
+
+### Testing
+- New `UndoTest`: 30 slides with pictures of 0.7 MB and 50 edits. Before: 1583 MB and 66 ms per edit. After: 5 MB and less than 1 ms.
+- It also checks that pictures of slides, groups, songs and single song slides survive undo and redo unchanged.
+- Full suite on Linux, and the real app with a picture slide deleted and restored.
+
+### Issues/Blockers
+- A picture that was replaced or deleted stays in memory until its last undo step is dropped. That is needed to bring it back.
+- Not tested on Windows or Mac.
+
+### Next Steps
+- Log files, Qt version in the README.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-31 - CCLI Report Counts What Was Shown
 
 ### Summary

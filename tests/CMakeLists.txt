@@ -56,6 +56,11 @@ add_executable(SongUsageTest SongUsageTest.cpp TestSupport.h)
 target_link_libraries(SongUsageTest PRIVATE ClarityControlForTests)
 add_test(NAME SongUsage COMMAND SongUsageTest)
 
+# Undo with many pictures.
+add_executable(UndoTest UndoTest.cpp TestSupport.h)
+target_link_libraries(UndoTest PRIVATE ClarityControlForTests)
+add_test(NAME Undo COMMAND UndoTest)
+
 # Double-clicking a presentation, sample songs, updates.
 add_executable(FirstUseTest FirstUseTest.cpp TestSupport.h)
 target_link_libraries(FirstUseTest PRIVATE ClarityControlForTests)
@@ -84,7 +89,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage RemoteSecurity PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo RemoteSecurity PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

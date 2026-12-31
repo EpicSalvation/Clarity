@@ -47,6 +47,8 @@ configure_file(
 add_library(ClarityCore STATIC
     src/Core/Slide.h
     src/Core/Slide.cpp
+    src/Core/PictureJson.h
+    src/Core/PictureJson.cpp
     src/Core/Presentation.h
     src/Core/Presentation.cpp
     src/Core/PresentationItem.h

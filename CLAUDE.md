@@ -448,6 +448,11 @@ Files of older versions have none of these additions. Open every `.cly` through 
 
 ---
 
+### Pictures in JSON
+Write and read every picture of a presentation with `PictureJson::write()` / `read()`, never `toBase64()` directly. Undo snapshots (`Presentation::snapshot()`) then share it instead of copying it at each edit. JSON made while a `PictureJson::Sharing` exists contains references only: never save or send it.
+
+---
+
 ### File Format Specification
 
 #### File Extension

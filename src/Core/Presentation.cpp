@@ -822,6 +822,14 @@ QJsonObject Presentation::toJson() const
     return json;
 }
 
+PresentationSnapshot Presentation::snapshot() const
+{
+    PresentationSnapshot snapshot;
+    const PictureJson::Sharing sharing(snapshot.pictures);
+    snapshot.json = toJson();
+    return snapshot;
+}
+
 Presentation* Presentation::fromJson(const QJsonObject& json,
                                       SongLibrary* songLibrary,
                                       BibleDatabase* bibleDatabase,

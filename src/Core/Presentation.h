@@ -6,6 +6,7 @@
 #include "Slide.h"
 #include "PresentationItem.h"
 #include "SlideBookmark.h"
+#include "UndoManager.h"
 #include <QObject>
 #include <QList>
 #include <QString>
@@ -304,6 +305,10 @@ public:
      * @brief Serialize to JSON (v2.0 format)
      */
     QJsonObject toJson() const;
+
+    /// For undo: toJson(), but with shared pictures. Restore it with
+    /// fromJson() while a PictureJson::Sharing of its pictures exists.
+    PresentationSnapshot snapshot() const;
 
     /**
      * @brief Deserialize from JSON (v1.0 or v2.0 format)

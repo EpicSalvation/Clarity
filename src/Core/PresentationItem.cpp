@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "PresentationItem.h"
+#include "PictureJson.h"
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QHash>
@@ -365,7 +366,7 @@ QJsonObject PresentationItem::baseToJson() const
         } else if (m_itemStyle.backgroundType == Slide::Image) {
             styleJson["backgroundImagePath"] = m_itemStyle.backgroundImagePath;
             if (!m_itemStyle.backgroundImageData.isEmpty()) {
-                styleJson["backgroundImageData"] = QString::fromLatin1(m_itemStyle.backgroundImageData.toBase64());
+                styleJson["backgroundImageData"] = PictureJson::write(m_itemStyle.backgroundImageData);
             }
         } else if (m_itemStyle.backgroundType == Slide::Video) {
             styleJson["backgroundVideoPath"] = m_itemStyle.backgroundVideoPath;
@@ -415,7 +416,7 @@ QJsonObject PresentationItem::baseToJson() const
                 bgTypeStr = "image";
                 ssJson["backgroundImagePath"] = it.value().backgroundImagePath;
                 if (!it.value().backgroundImageData.isEmpty()) {
-                    ssJson["backgroundImageData"] = QString::fromLatin1(it.value().backgroundImageData.toBase64());
+                    ssJson["backgroundImageData"] = PictureJson::write(it.value().backgroundImageData);
                 }
             } else if (it.value().backgroundType == Slide::Video) {
                 bgTypeStr = "video";
@@ -503,8 +504,8 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
             m_itemStyle.backgroundType = Slide::Image;
             m_itemStyle.backgroundImagePath = styleJson["backgroundImagePath"].toString();
             if (styleJson.contains("backgroundImageData")) {
-                m_itemStyle.backgroundImageData = QByteArray::fromBase64(
-                    styleJson["backgroundImageData"].toString().toLatin1());
+                m_itemStyle.backgroundImageData = PictureJson::read(
+                    styleJson["backgroundImageData"].toString());
             }
         } else if (bgTypeStr == "video") {
             m_itemStyle.backgroundType = Slide::Video;
@@ -564,8 +565,8 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
                 style.backgroundType = Slide::Image;
                 style.backgroundImagePath = ssJson["backgroundImagePath"].toString();
                 if (ssJson.contains("backgroundImageData")) {
-                    style.backgroundImageData = QByteArray::fromBase64(
-                        ssJson["backgroundImageData"].toString().toLatin1());
+                    style.backgroundImageData = PictureJson::read(
+                        ssJson["backgroundImageData"].toString());
                 }
             } else if (bgTypeStr == "video") {
                 style.backgroundType = Slide::Video;

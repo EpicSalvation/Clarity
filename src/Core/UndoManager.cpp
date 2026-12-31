@@ -10,7 +10,7 @@ UndoManager::UndoManager(QObject* parent)
 {
 }
 
-void UndoManager::pushSnapshot(const QJsonObject& snapshot, const QString& description)
+void UndoManager::pushSnapshot(const PresentationSnapshot& snapshot, const QString& description)
 {
     bool couldUndo = canUndo();
     bool couldRedo = canRedo();
@@ -30,34 +30,34 @@ void UndoManager::pushSnapshot(const QJsonObject& snapshot, const QString& descr
     }
 }
 
-QJsonObject UndoManager::undo(const QJsonObject& currentState)
+PresentationSnapshot UndoManager::undo(const PresentationSnapshot& currentState)
 {
     if (m_undoStack.isEmpty()) {
         return {};
     }
 
-    Snapshot previous = m_undoStack.takeLast();
+    Step previous = m_undoStack.takeLast();
 
     // Push current state onto redo stack with the same description
     m_redoStack.append({currentState, previous.description});
 
     emit undoRedoStateChanged();
-    return previous.data;
+    return previous.state;
 }
 
-QJsonObject UndoManager::redo(const QJsonObject& currentState)
+PresentationSnapshot UndoManager::redo(const PresentationSnapshot& currentState)
 {
     if (m_redoStack.isEmpty()) {
         return {};
     }
 
-    Snapshot next = m_redoStack.takeLast();
+    Step next = m_redoStack.takeLast();
 
     // Push current state onto undo stack with the same description
     m_undoStack.append({currentState, next.description});
 
     emit undoRedoStateChanged();
-    return next.data;
+    return next.state;
 }
 
 void UndoManager::clear()
