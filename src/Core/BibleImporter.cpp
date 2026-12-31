@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "BibleImporter.h"
+#include <algorithm>
 #include <QFile>
+#include <QSet>
 #include <QFileInfo>
 #include <QXmlStreamReader>
 #include <QRegularExpression>
@@ -182,6 +184,131 @@ QString BibleImporter::normalizeWhitespace(const QString& text)
 }
 
 // =============================================================================
+// Shared by the formats
+// =============================================================================
+
+static const int ESTIMATED_TOTAL = 31102; // Typical verse count
+
+/// Whether a USFM style (also used by USX and USFX) is for text that is printed
+/// between the verses but isn't part of them: headings, introductions, ...
+static bool isHeadingStyle(QString style)
+{
+    static const QRegularExpression level("\\d+$");
+    style.remove(level);
+    static const QSet<QString> HEADINGS = {
+        "h", "toc", "toca", "mt", "mte", "ms", "mr", "s", "sr", "r", "d", "sp", "qa", "cl", "cp", "cd",
+        "rem", "ide", "sts", "usfm", "lit", "imt", "imte", "is", "ip", "ipi", "im", "imi", "ipq", "imq",
+        "ipr", "iq", "ili", "iot", "io", "iex", "ie"
+    };
+    return HEADINGS.contains(style);
+}
+
+namespace {
+
+/**
+ * Collects the text of a verse while an XML file is read.
+ *
+ * Verses, paragraphs and the words of Jesus overlap freely in Bible files: a
+ * verse can span paragraphs, and a speech can span verses. So this only follows
+ * what is open at the moment, instead of expecting one inside the other.
+ */
+class VerseCollector
+{
+public:
+    explicit VerseCollector(ImportResult& result) : m_result(result) {}
+
+    QString book;
+    int chapter = 0;
+
+    void startVerse(int number)
+    {
+        finishVerse();
+        m_verse = number;
+        m_mutedDepth = 0;   // e.g. a psalm title that is counted as verse 1
+    }
+
+    /// Adds the verse to the result. Does nothing if there is none.
+    void finishVerse()
+    {
+        closeSpan();
+        const QString text = m_text.simplified();
+        if (m_verse > 0 && chapter > 0 && !book.isEmpty() && !text.isEmpty()) {
+            ImportedVerse verse;
+            verse.book = book;
+            verse.chapter = chapter;
+            verse.verse = m_verse;
+            verse.text = text;
+            // Only store richText if it contains red letter markup
+            if (m_hasRed)
+                verse.richText = m_richText.simplified();
+            m_result.verses.append(verse);
+        }
+        m_verse = 0;
+        m_text.clear();
+        m_richText.clear();
+        m_hasRed = false;
+    }
+
+    // To be called for every element that isn't skipped
+    void enterElement() { ++m_depth; }
+    void leaveElement()
+    {
+        if (m_depth == m_redDepth) {
+            m_redDepth = 0;
+            closeSpan();
+        }
+        if (m_depth == m_mutedDepth)
+            m_mutedDepth = 0;
+        --m_depth;
+    }
+
+    /// The words of Jesus, until the current element ends
+    void redUntilElementEnds() { if (!m_redDepth) m_redDepth = m_depth; }
+    /// The words of Jesus, marked with separate elements for start and end
+    void setRed(bool red)
+    {
+        m_red = red;
+        if (!red) closeSpan();
+    }
+    /// Not part of the verse, until the current element ends
+    void muteUntilElementEnds() { if (!m_mutedDepth) m_mutedDepth = m_depth; }
+
+    void addText(const QString& text)
+    {
+        if (m_verse <= 0 || m_mutedDepth) return;
+        if ((m_red || m_redDepth) && !m_spanOpen && !text.trimmed().isEmpty()) {
+            m_richText += "<span class=\"jesus\">";
+            m_spanOpen = true;
+            m_hasRed = true;
+        }
+        m_text += text;
+        m_richText += text.toHtmlEscaped();
+    }
+    /// Between paragraphs and lines there needn't be any whitespace in the file
+    void addLineBreak() { addText(" "); }
+
+private:
+    void closeSpan()
+    {
+        if (m_spanOpen) m_richText += "</span>";
+        m_spanOpen = false;
+    }
+
+    ImportResult& m_result;
+    int m_verse = 0;
+    QString m_text;
+    QString m_richText;
+    bool m_hasRed = false;
+    bool m_spanOpen = false;
+    bool m_red = false;
+    int m_depth = 0;
+    int m_redDepth = 0;     ///< Depth of the element it ends with, 0 for none
+    int m_mutedDepth = 0;
+};
+
+} // namespace
+
+// =============================================================================
 // OSIS Importer
 // =============================================================================
 
@@ -215,147 +342,93 @@ ImportResult OsisImporter::import(const QString& filePath)
         return result;
     }
 
-    qint64 fileSize = file.size();
     QXmlStreamReader xml(&file);
+    VerseCollector verses(result);
+    bool inWork = false;
+    bool verseIsContainer = false;   // <verse>text</verse>, not <verse sID/>text<verse eID/>
+    QString redQuote;                // ID of an open <q who="Jesus" sID/>
 
-    QString currentBook;
-    int currentChapter = 0;
-    int verseCount = 0;
-    int estimatedTotal = 31102; // Typical verse count
+    while (!xml.atEnd()) {
+        xml.readNext();
 
-    while (!xml.atEnd() && !xml.hasError()) {
-        QXmlStreamReader::TokenType token = xml.readNext();
+        if (xml.isStartElement()) {
+            const QString elementName = xml.name().toString().toLower();
+            const QXmlStreamAttributes attributes = xml.attributes();
 
-        if (token == QXmlStreamReader::StartElement) {
-            QString elementName = xml.name().toString().toLower();
-
-            // Extract translation metadata from osisText element
+            // Extract translation metadata from the header
             if (elementName == "osistext") {
-                QString osisIDWork = xml.attributes().value("osisIDWork").toString();
-                if (!osisIDWork.isEmpty()) {
-                    result.translation.code = osisIDWork.toUpper();
-                }
+                result.translation.code = attributes.value("osisIDWork").toString().toUpper();
+            } else if (inWork && (elementName == "title" || elementName == "language" || elementName == "rights")) {
+                const QString value = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                QString& target = elementName == "title" ? result.translation.name
+                                : elementName == "language" ? result.translation.language
+                                : result.translation.copyright;
+                // The first work is the Bible itself
+                if (target.isEmpty())
+                    target = value;
+                continue;
+            }
+            // Printed with the text, but not Scripture
+            if (elementName == "note" || elementName == "title" || elementName == "figure") {
+                xml.skipCurrentElement();
+                continue;
             }
 
-            // Extract work info
+            verses.enterElement();
+            const QString sID = attributes.value("sID").toString();
+            const QString eID = attributes.value("eID").toString();
             if (elementName == "work") {
-                // Will be populated from child elements
-            } else if (elementName == "title" && result.translation.name.isEmpty()) {
-                QString title = xml.readElementText();
-                if (!title.isEmpty() && result.translation.name.isEmpty()) {
-                    result.translation.name = title;
-                }
-            } else if (elementName == "language") {
-                QString lang = xml.readElementText();
-                if (!lang.isEmpty()) {
-                    result.translation.language = lang;
-                }
-            } else if (elementName == "rights") {
-                QString rights = xml.readElementText();
-                if (!rights.isEmpty()) {
-                    result.translation.copyright = rights;
-                }
-            }
+                inWork = true;
+            } else if (elementName == "verse") {
+                verses.finishVerse();
+                verseIsContainer = eID.isEmpty() && sID.isEmpty();
+                if (!eID.isEmpty())
+                    continue;
 
-            // Parse verse elements
-            if (elementName == "verse") {
-                QString osisID = xml.attributes().value("osisID").toString();
-                QString sID = xml.attributes().value("sID").toString();
-                QString eID = xml.attributes().value("eID").toString();
-
-                // Skip end markers
+                // "Gen.1.1", also "Bible:Gen.1.1". Merged verses are
+                // "Gen.1.1-Gen.1.2" or "Gen.1.1 Gen.1.2": take the first.
+                static const QRegularExpression separator("[-\\s]");
+                const QString osisID = attributes.value("osisID").toString();
+                const QStringList parts = (osisID.isEmpty() ? sID : osisID).trimmed()
+                    .section(separator, 0, 0).section(':', -1).split('.');
+                if (parts.size() < 3)
+                    continue;
+                verses.book = normalizeBookName(parts[0]);
+                verses.chapter = parts[1].toInt();
+                verses.startVerse(parts[2].toInt());
+                if (!result.verses.isEmpty() && result.verses.size() % 500 == 0)
+                    emit progressChanged(result.verses.size(), ESTIMATED_TOTAL, tr("Parsing %1...").arg(verses.book));
+            } else if (elementName == "q") {
+                // <q who="Jesus"> is for the words of Jesus
                 if (!eID.isEmpty()) {
-                    continue;
-                }
-
-                // Parse osisID: "Gen.1.1" or "Gen.1.1-Gen.1.2" for ranges
-                QString verseId = !osisID.isEmpty() ? osisID : sID;
-                if (verseId.isEmpty()) {
-                    continue;
-                }
-
-                // Handle verse ranges - take first verse
-                if (verseId.contains('-')) {
-                    verseId = verseId.split('-').first();
-                }
-
-                QStringList parts = verseId.split('.');
-                if (parts.size() >= 3) {
-                    QString bookId = parts[0];
-                    int chapter = parts[1].toInt();
-                    int verse = parts[2].toInt();
-
-                    QString canonicalBook = normalizeBookName(bookId);
-                    if (!canonicalBook.isEmpty() && chapter > 0 && verse > 0) {
-                        currentBook = canonicalBook;
-                        currentChapter = chapter;
-
-                        // Read verse content, preserving red letter markup
-                        // OSIS uses <q who="Jesus"> for words of Jesus
-                        QString verseText;
-                        QString richText;
-                        bool inRedLetter = false;
-                        bool hasRedLetterMarkup = false;
-                        int depth = 1;
-
-                        while (depth > 0 && !xml.atEnd()) {
-                            token = xml.readNext();
-                            if (token == QXmlStreamReader::StartElement) {
-                                depth++;
-                                QString childElement = xml.name().toString().toLower();
-                                // Check for <q who="Jesus"> - words of Jesus marker
-                                if (childElement == "q") {
-                                    QString who = xml.attributes().value("who").toString().toLower();
-                                    if (who == "jesus") {
-                                        inRedLetter = true;
-                                        hasRedLetterMarkup = true;
-                                        richText += "<span class=\"jesus\">";
-                                    }
-                                }
-                            } else if (token == QXmlStreamReader::EndElement) {
-                                QString endElement = xml.name().toString().toLower();
-                                if (endElement == "q" && inRedLetter) {
-                                    inRedLetter = false;
-                                    richText += "</span>";
-                                }
-                                depth--;
-                            } else if (token == QXmlStreamReader::Characters) {
-                                QString text = xml.text().toString();
-                                verseText += text;
-                                // Escape HTML entities in rich text
-                                QString escapedText = text.toHtmlEscaped();
-                                richText += escapedText;
-                            }
-                        }
-
-                        verseText = stripFormatting(verseText);
-                        verseText = normalizeWhitespace(verseText);
-                        richText = normalizeWhitespace(richText);
-
-                        if (!verseText.isEmpty()) {
-                            ImportedVerse iv;
-                            iv.book = canonicalBook;
-                            iv.chapter = chapter;
-                            iv.verse = verse;
-                            iv.text = verseText;
-                            // Only store richText if it contains red letter markup
-                            if (hasRedLetterMarkup) {
-                                iv.richText = richText;
-                            }
-                            result.verses.append(iv);
-                            verseCount++;
-
-                            // Emit progress every 500 verses
-                            if (verseCount % 500 == 0) {
-                                emit progressChanged(verseCount, estimatedTotal,
-                                    tr("Parsing %1...").arg(currentBook));
-                            }
-                        }
+                    if (eID == redQuote) {
+                        verses.setRed(false);
+                        redQuote.clear();
+                    }
+                } else if (attributes.value("who").compare(QLatin1String("jesus"), Qt::CaseInsensitive) == 0) {
+                    if (sID.isEmpty()) {
+                        verses.redUntilElementEnds();
+                    } else {
+                        verses.setRed(true);
+                        redQuote = sID;
                     }
                 }
+            } else if (elementName == "p" || elementName == "l" || elementName == "lb" || elementName == "lg"
+                       || elementName == "div") {
+                verses.addLineBreak();
             }
+        } else if (xml.isEndElement()) {
+            const QString elementName = xml.name().toString().toLower();
+            if (elementName == "work")
+                inWork = false;
+            else if (elementName == "verse" && verseIsContainer)
+                verses.finishVerse();
+            verses.leaveElement();
+        } else if (xml.isCharacters()) {
+            verses.addText(stripFormatting(xml.text().toString()));
         }
     }
+    verses.finishVerse();
 
     if (xml.hasError()) {
         result.error = tr("XML parsing error: %1 at line %2")
@@ -415,38 +488,38 @@ bool UsfmImporter::canHandle(const QString& filePath) const
     return header.contains("\\id ") || header.contains("\\c ") || header.contains("\\v ");
 }
 
-QString UsfmImporter::stripUsfmMarkers(const QString& text)
+/// Removes what is written into the text of a USFM verse but isn't part of it
+static QString removeUsfmExtras(const QString& text)
 {
     QString result = text;
 
-    // Remove footnotes \f ... \f* (do this first before removing other markers)
-    static QRegularExpression footnotePattern("\\\\f\\s+.*?\\\\f\\*",
+    // Footnotes, cross-references, pictures, alternative numbers: \f ... \f*
+    static const QRegularExpression notes(R"(\\(f|fe|ef|x|ex|fig|rq|va|vp|ca)\s.*?\\\1\*)",
         QRegularExpression::DotMatchesEverythingOption);
-    result.remove(footnotePattern);
+    result.remove(notes);
 
-    // Remove cross-references \x ... \x*
-    static QRegularExpression xrefPattern("\\\\x\\s+.*?\\\\x\\*",
-        QRegularExpression::DotMatchesEverythingOption);
-    result.remove(xrefPattern);
+    // Milestones: \qt-s |who="Pilate"\*
+    static const QRegularExpression milestones(R"(\\[a-z]+\d*-[se]\b[^\\]*\\\*)");
+    result.remove(milestones);
 
-    // Remove Strong's numbers: |strong="H1234" or |strong="G5678"
-    static QRegularExpression strongPattern("\\|strong=\"[HG]?\\d+\"");
-    result.remove(strongPattern);
-
-    // Remove lemma annotations: |lemma="..."
-    static QRegularExpression lemmaPattern("\\|lemma=\"[^\"]*\"");
-    result.remove(lemmaPattern);
-
-    // Remove other word-level attributes: |x-morph="..." etc.
-    static QRegularExpression attrPattern("\\|[a-z-]+=\"[^\"]*\"");
-    result.remove(attrPattern);
-
-    // Remove USFM character markers like \add, \wj, \nd, \+add, etc.
-    // Matches: \marker, \+marker, \marker*, \+marker*
-    static QRegularExpression markerPattern("\\\\\\+?[a-z]+\\d?\\*?");
-    result.remove(markerPattern);
+    // Attributes of a word: \w loved|lemma="agapao" strong="G25"\w*
+    static const QRegularExpression attributes(R"(\|[^\\|]*(?=\\\+?[a-z]+\d*\*))");
+    result.remove(attributes);
 
     return result;
+}
+
+/// Removes the markers themselves, like \add, \+nd and \nd*
+static QString removeUsfmMarkers(QString text)
+{
+    // The space after an opening marker belongs to the marker
+    static const QRegularExpression markers(R"(\\\+?[a-z]+\d*(\*|\s)?)");
+    return text.remove(markers);
+}
+
+QString UsfmImporter::stripUsfmMarkers(const QString& text)
+{
+    return removeUsfmMarkers(removeUsfmExtras(text));
 }
 
 /**
@@ -457,40 +530,14 @@ QString UsfmImporter::stripUsfmMarkers(const QString& text)
  */
 static QString usfmToRichText(const QString& text)
 {
-    QString result = text;
+    QString result = removeUsfmExtras(text).toHtmlEscaped();
 
-    // Remove footnotes and cross-references first
-    static QRegularExpression footnotePattern("\\\\f\\s+.*?\\\\f\\*",
-        QRegularExpression::DotMatchesEverythingOption);
-    result.remove(footnotePattern);
-
-    static QRegularExpression xrefPattern("\\\\x\\s+.*?\\\\x\\*",
-        QRegularExpression::DotMatchesEverythingOption);
-    result.remove(xrefPattern);
-
-    // Remove Strong's numbers: |strong="H1234" or |strong="G5678"
-    static QRegularExpression strongPattern("\\|strong=\"[HG]?\\d+\"");
-    result.remove(strongPattern);
-
-    // Remove lemma annotations: |lemma="..."
-    static QRegularExpression lemmaPattern("\\|lemma=\"[^\"]*\"");
-    result.remove(lemmaPattern);
-
-    // Remove other word-level attributes: |x-morph="..." etc.
-    static QRegularExpression attrPattern("\\|[a-z-]+=\"[^\"]*\"");
-    result.remove(attrPattern);
-
-    // Convert \wj ...\wj* to HTML spans
-    // Note: \wj is "words of Jesus" marker in USFM
-    static QRegularExpression wjPattern("\\\\wj\\s+(.*?)\\\\wj\\*",
+    // \wj is the "words of Jesus" marker in USFM
+    static const QRegularExpression wjPattern(R"(\\\+?wj\s+(.*?)\\\+?wj\*)",
         QRegularExpression::DotMatchesEverythingOption);
     result.replace(wjPattern, "<span class=\"jesus\">\\1</span>");
 
-    // Remove remaining USFM markers (but preserve the converted spans)
-    static QRegularExpression otherMarkerPattern("\\\\\\+?[a-z]+\\d?\\*?");
-    result.remove(otherMarkerPattern);
-
-    return result;
+    return removeUsfmMarkers(result);
 }
 
 ImportResult UsfmImporter::import(const QString& filePath)
@@ -553,6 +600,7 @@ ImportResult UsfmImporter::import(const QString& filePath)
 
     // Process line by line for robustness
     QStringList lines = content.split('\n');
+    bool inHeading = false;
 
     for (const QString& line : lines) {
         QString trimmed = line.trimmed();
@@ -585,7 +633,16 @@ ImportResult UsfmImporter::import(const QString& filePath)
         static QRegularExpression versePattern("\\\\v\\s+(\\d+[-\\d]*)\\s*");
         QRegularExpressionMatchIterator verseMatches = versePattern.globalMatch(trimmed);
 
+        // Headings and the like can come in the middle of a verse. They go on
+        // until the next marker.
+        static const QRegularExpression lineMarker(R"(^\\([a-z]+\d*)(?![a-z\d*]))");
+        if (trimmed.startsWith('\\')) {
+            const QRegularExpressionMatch marker = lineMarker.match(trimmed);
+            inHeading = marker.hasMatch() && isHeadingStyle(marker.captured(1));
+        }
+
         if (verseMatches.hasNext()) {
+            inHeading = false;
             // Line contains verse marker(s)
             int lastPos = 0;
 
@@ -616,15 +673,9 @@ ImportResult UsfmImporter::import(const QString& filePath)
             if (lastPos < trimmed.length()) {
                 currentVerseText = trimmed.mid(lastPos);
             }
-        } else if (currentVerseNum > 0) {
+        } else if (currentVerseNum > 0 && !inHeading) {
             // No verse marker - continuation of current verse
-            // Skip paragraph/formatting markers at line start
-            QString textToAdd = trimmed;
-            static QRegularExpression lineStartMarker("^\\\\[a-z]+\\d?\\s*");
-            textToAdd.remove(lineStartMarker);
-            if (!textToAdd.isEmpty()) {
-                currentVerseText += " " + textToAdd;
-            }
+            currentVerseText += " " + trimmed;
         }
     }
 
@@ -685,116 +736,55 @@ ImportResult UsxImporter::import(const QString& filePath)
     }
 
     QXmlStreamReader xml(&file);
+    VerseCollector verses(result);
 
-    QString currentBook;
-    int currentChapter = 0;
-    int verseCount = 0;
-    int estimatedTotal = 31102;
-    QString currentVerseText;
-    QString currentVerseRichText;
-    int currentVerseNum = 0;
-    bool inRedLetter = false;
-    bool hasRedLetterMarkup = false;
+    while (!xml.atEnd()) {
+        xml.readNext();
 
-    // Helper lambda to save current verse
-    auto saveVerse = [&]() {
-        if (currentVerseNum > 0 && !currentVerseText.isEmpty() && !currentBook.isEmpty()) {
-            ImportedVerse iv;
-            iv.book = currentBook;
-            iv.chapter = currentChapter;
-            iv.verse = currentVerseNum;
-            iv.text = normalizeWhitespace(currentVerseText);
-            if (hasRedLetterMarkup) {
-                iv.richText = normalizeWhitespace(currentVerseRichText);
+        if (xml.isStartElement()) {
+            const QString elementName = xml.name().toString().toLower();
+            const QXmlStreamAttributes attributes = xml.attributes();
+            const QString style = attributes.value("style").toString().toLower();
+            const QString number = attributes.value("number").toString();
+
+            // Printed with the text, but not Scripture
+            if (elementName == "note" || elementName == "figure") {
+                xml.skipCurrentElement();
+                continue;
             }
-            result.verses.append(iv);
-            verseCount++;
-        }
-    };
+            verses.enterElement();
 
-    while (!xml.atEnd() && !xml.hasError()) {
-        QXmlStreamReader::TokenType token = xml.readNext();
-
-        if (token == QXmlStreamReader::StartElement) {
-            QString elementName = xml.name().toString().toLower();
-
-            // Book element
             if (elementName == "book") {
-                QString bookCode = xml.attributes().value("code").toString();
-                currentBook = normalizeBookName(bookCode);
+                verses.finishVerse();
+                verses.book = normalizeBookName(attributes.value("code").toString());
+                verses.chapter = 0;
+            } else if (elementName == "chapter") {
+                // Without a number it is the end of the chapter
+                verses.finishVerse();
+                if (!number.isEmpty())
+                    verses.chapter = number.toInt();
+            } else if (elementName == "verse") {
+                // Without a number it is the end of the verse. Older files don't
+                // have that. "1-2" are merged verses: take the first.
+                verses.finishVerse();
+                if (!number.isEmpty())
+                    verses.startVerse(number.section('-', 0, 0).toInt());
+                if (!result.verses.isEmpty() && result.verses.size() % 500 == 0)
+                    emit progressChanged(result.verses.size(), ESTIMATED_TOTAL, tr("Parsing %1...").arg(verses.book));
+            } else if (elementName == "para" || elementName == "cell") {
+                verses.addLineBreak();
+                if (isHeadingStyle(style))
+                    verses.muteUntilElementEnds();
+            } else if (elementName == "char" && style == "wj") {
+                verses.redUntilElementEnds();   // "words of Jesus"
             }
-            // Chapter element
-            else if (elementName == "chapter") {
-                QString num = xml.attributes().value("number").toString();
-                if (!num.isEmpty()) {
-                    // Save previous verse if any
-                    saveVerse();
-
-                    currentChapter = num.toInt();
-                    currentVerseNum = 0;
-                    currentVerseText.clear();
-                    currentVerseRichText.clear();
-                    hasRedLetterMarkup = false;
-                }
-            }
-            // Verse element
-            else if (elementName == "verse") {
-                QString num = xml.attributes().value("number").toString();
-                QString eid = xml.attributes().value("eid").toString();
-
-                if (!eid.isEmpty()) {
-                    // End of verse - save it
-                    saveVerse();
-
-                    if (verseCount % 500 == 0 && verseCount > 0) {
-                        emit progressChanged(verseCount, estimatedTotal,
-                            tr("Parsing %1...").arg(currentBook));
-                    }
-
-                    currentVerseNum = 0;
-                    currentVerseText.clear();
-                    currentVerseRichText.clear();
-                    hasRedLetterMarkup = false;
-                } else if (!num.isEmpty()) {
-                    // Save previous verse
-                    saveVerse();
-
-                    // Handle verse ranges like "1-2"
-                    if (num.contains('-')) {
-                        num = num.split('-').first();
-                    }
-                    currentVerseNum = num.toInt();
-                    currentVerseText.clear();
-                    currentVerseRichText.clear();
-                    hasRedLetterMarkup = false;
-                }
-            }
-            // Character style element - check for "wj" (words of Jesus)
-            else if (elementName == "char") {
-                QString style = xml.attributes().value("style").toString().toLower();
-                if (style == "wj") {
-                    inRedLetter = true;
-                    hasRedLetterMarkup = true;
-                    currentVerseRichText += "<span class=\"jesus\">";
-                }
-            }
-        } else if (token == QXmlStreamReader::EndElement) {
-            QString elementName = xml.name().toString().toLower();
-            if (elementName == "char" && inRedLetter) {
-                inRedLetter = false;
-                currentVerseRichText += "</span>";
-            }
-        } else if (token == QXmlStreamReader::Characters) {
-            if (currentVerseNum > 0) {
-                QString text = xml.text().toString();
-                currentVerseText += text;
-                currentVerseRichText += text.toHtmlEscaped();
-            }
+        } else if (xml.isEndElement()) {
+            verses.leaveElement();
+        } else if (xml.isCharacters()) {
+            verses.addText(xml.text().toString());
         }
     }
-
-    // Save last verse
-    saveVerse();
+    verses.finishVerse();
 
     if (xml.hasError()) {
         result.error = tr("XML parsing error: %1").arg(xml.errorString());
@@ -853,105 +843,53 @@ ImportResult UsfxImporter::import(const QString& filePath)
     }
 
     QXmlStreamReader xml(&file);
+    VerseCollector verses(result);
 
-    QString currentBook;
-    int currentChapter = 0;
-    int verseCount = 0;
-    int estimatedTotal = 31102;
-    QString currentVerseText;
-    QString currentVerseRichText;
-    int currentVerseNum = 0;
-    bool inVerse = false;
-    bool inRedLetter = false;
-    bool hasRedLetterMarkup = false;
+    while (!xml.atEnd()) {
+        xml.readNext();
 
-    // Helper lambda to save current verse
-    auto saveVerse = [&]() {
-        if (inVerse && currentVerseNum > 0 && !currentVerseText.isEmpty() && !currentBook.isEmpty()) {
-            ImportedVerse iv;
-            iv.book = currentBook;
-            iv.chapter = currentChapter;
-            iv.verse = currentVerseNum;
-            iv.text = normalizeWhitespace(stripFormatting(currentVerseText));
-            if (hasRedLetterMarkup) {
-                iv.richText = normalizeWhitespace(currentVerseRichText);
+        if (xml.isStartElement()) {
+            const QString elementName = xml.name().toString().toLower();
+            const QXmlStreamAttributes attributes = xml.attributes();
+            const QString id = attributes.value("id").toString();
+
+            // Footnotes, cross-references and pictures
+            if (elementName == "f" || elementName == "fe" || elementName == "x" || elementName == "fig") {
+                xml.skipCurrentElement();
+                continue;
             }
-            result.verses.append(iv);
-            verseCount++;
-        }
-    };
+            verses.enterElement();
 
-    while (!xml.atEnd() && !xml.hasError()) {
-        QXmlStreamReader::TokenType token = xml.readNext();
-
-        if (token == QXmlStreamReader::StartElement) {
-            QString elementName = xml.name().toString().toLower();
-
-            // Book element
             if (elementName == "book") {
-                QString id = xml.attributes().value("id").toString();
-                if (!id.isEmpty()) {
-                    currentBook = normalizeBookName(id);
-                }
+                verses.finishVerse();
+                verses.book = normalizeBookName(id);
+                verses.chapter = 0;
+            } else if (elementName == "c") {
+                verses.finishVerse();
+                verses.chapter = id.toInt();
+            } else if (elementName == "v") {
+                // "1-2" are merged verses: take the first
+                verses.startVerse(id.section('-', 0, 0).toInt());
+                if (!result.verses.isEmpty() && result.verses.size() % 500 == 0)
+                    emit progressChanged(result.verses.size(), ESTIMATED_TOTAL, tr("Parsing %1...").arg(verses.book));
+            } else if (elementName == "ve") {
+                verses.finishVerse();
+            } else if (elementName == "wj") {
+                verses.redUntilElementEnds();   // "words of Jesus"
+            } else if (isHeadingStyle(elementName)
+                       || (elementName == "p" && isHeadingStyle(attributes.value("sfm").toString().toLower()))) {
+                verses.addLineBreak();
+                verses.muteUntilElementEnds();
+            } else if (elementName == "p" || elementName == "q" || elementName == "b" || elementName == "tc") {
+                verses.addLineBreak();
             }
-            // Chapter element
-            else if (elementName == "c") {
-                QString id = xml.attributes().value("id").toString();
-                if (!id.isEmpty()) {
-                    currentChapter = id.toInt();
-                }
-            }
-            // Verse element
-            else if (elementName == "v") {
-                // Save previous verse
-                saveVerse();
-
-                if (verseCount % 500 == 0 && verseCount > 0) {
-                    emit progressChanged(verseCount, estimatedTotal,
-                        tr("Parsing %1...").arg(currentBook));
-                }
-
-                QString id = xml.attributes().value("id").toString();
-                if (!id.isEmpty()) {
-                    currentVerseNum = id.toInt();
-                    currentVerseText.clear();
-                    currentVerseRichText.clear();
-                    hasRedLetterMarkup = false;
-                    inVerse = true;
-                }
-            }
-            // Verse end marker
-            else if (elementName == "ve") {
-                saveVerse();
-                inVerse = false;
-                currentVerseNum = 0;
-                currentVerseText.clear();
-                currentVerseRichText.clear();
-                hasRedLetterMarkup = false;
-            }
-            // Words of Jesus element
-            else if (elementName == "wj") {
-                inRedLetter = true;
-                hasRedLetterMarkup = true;
-                currentVerseRichText += "<span class=\"jesus\">";
-            }
-        } else if (token == QXmlStreamReader::EndElement) {
-            QString elementName = xml.name().toString().toLower();
-            if (elementName == "wj" && inRedLetter) {
-                inRedLetter = false;
-                currentVerseRichText += "</span>";
-            }
-        } else if (token == QXmlStreamReader::Characters) {
-            if (inVerse) {
-                QString text = xml.text().toString();
-                currentVerseText += text;
-                currentVerseRichText += text.toHtmlEscaped();
-            }
+        } else if (xml.isEndElement()) {
+            verses.leaveElement();
+        } else if (xml.isCharacters()) {
+            verses.addText(stripFormatting(xml.text().toString()));
         }
     }
-
-    // Save last verse
-    saveVerse();
+    verses.finishVerse();
 
     if (xml.hasError()) {
         result.error = tr("XML parsing error: %1").arg(xml.errorString());
@@ -1006,6 +944,30 @@ QString ZefaniaImporter::bookFromNumber(int number)
         return ZEFANIA_BOOK_ORDER[number - 1];
     }
     return QString();
+}
+
+/// The text of a <VERS> element. Notes are left out, formatting is ignored.
+static QString readZefaniaVerse(QXmlStreamReader& xml)
+{
+    QString text;
+    for (int depth = 1; depth > 0 && !xml.atEnd();) {
+        xml.readNext();
+        if (xml.isStartElement()) {
+            const QString elementName = xml.name().toString().toLower();
+            if (elementName == "note" || elementName == "xref" || elementName == "remark") {
+                xml.skipCurrentElement();
+                continue;
+            }
+            if (elementName == "br")
+                text += ' ';
+            ++depth;
+        } else if (xml.isEndElement()) {
+            --depth;
+        } else if (xml.isCharacters()) {
+            text += xml.text();
+        }
+    }
+    return text;
 }
 
 ImportResult ZefaniaImporter::import(const QString& filePath)
@@ -1068,7 +1030,7 @@ ImportResult ZefaniaImporter::import(const QString& filePath)
                 QString vnum = xml.attributes().value("vnumber").toString();
                 if (!vnum.isEmpty() && !currentBook.isEmpty() && currentChapter > 0) {
                     int verseNum = vnum.toInt();
-                    QString verseText = xml.readElementText();
+                    QString verseText = readZefaniaVerse(xml);
 
                     verseText = stripFormatting(verseText);
                     verseText = normalizeWhitespace(verseText);
@@ -1188,6 +1150,7 @@ ImportResult TsvImporter::import(const QString& filePath)
     int verseCount = 0;
     int estimatedTotal = 31102;
     int lineNum = 1;
+    const int lastCol = std::max({bookCol, chapterCol, verseCol, textCol});
     QString lastBook;
 
     while (!in.atEnd()) {
@@ -1195,7 +1158,7 @@ ImportResult TsvImporter::import(const QString& filePath)
         lineNum++;
 
         QStringList fields = line.split('\t');
-        if (fields.size() <= textCol) {
+        if (fields.size() <= lastCol) {
             continue; // Skip malformed lines
         }
 

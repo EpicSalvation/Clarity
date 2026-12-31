@@ -93,9 +93,21 @@ target_compile_definitions(BibleReferenceTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME BibleReference COMMAND BibleReferenceTest)
 
-# These two only write to folders of their own, so they may overlap. A damaged
+# Translations in the formats they are published in.
+add_executable(BibleImporterTest BibleImporterTest.cpp TestSupport.h)
+target_link_libraries(BibleImporterTest PRIVATE ClarityCore Qt6::Test)
+target_compile_definitions(BibleImporterTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME BibleImporter COMMAND BibleImporterTest)
+
+# The report of song uses and its exports.
+add_executable(CcliReportTest CcliReportTest.cpp TestSupport.h)
+target_link_libraries(CcliReportTest PRIVATE ClarityControlForTests)
+add_test(NAME CcliReport COMMAND CcliReportTest)
+
+# These only write to folders of their own, so they may overlap. A damaged
 # file must not make an import run forever.
-set_tests_properties(SongImport BibleReference PROPERTIES
+set_tests_properties(SongImport BibleReference BibleImporter PROPERTIES
     TIMEOUT 60 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
 
 # Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers
@@ -111,7 +123,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
