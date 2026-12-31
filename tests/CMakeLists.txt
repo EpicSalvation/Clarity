@@ -119,6 +119,11 @@ add_executable(IpcTest IpcTest.cpp TestSupport.h
 target_link_libraries(IpcTest PRIVATE ClarityCore Qt6::Test)
 add_test(NAME Ipc COMMAND IpcTest)
 
+# Slides that advance by themselves.
+add_executable(AutoAdvanceTest AutoAdvanceTest.cpp TestSupport.h)
+target_link_libraries(AutoAdvanceTest PRIVATE ClarityControlForTests)
+add_test(NAME AutoAdvance COMMAND AutoAdvanceTest)
+
 # These only write to folders of their own, so they may overlap. A damaged
 # file must not make an import run forever.
 set_tests_properties(SongImport BibleReference BibleImporter PROPERTIES
@@ -137,7 +142,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

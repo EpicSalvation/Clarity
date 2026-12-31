@@ -246,6 +246,7 @@ private:
     void updatePreviewStates();
     void applySlidePreviewSize(const QString& size);
     void startAutoAdvanceForCurrentSlide();
+    void updateAutoAdvanceForAudience();   ///< After a display appeared or went away
     void broadcastAutoAdvanceState();
     void autoSyncCurrentGroupToLibrary();
     void restoreFromSnapshot(PresentationSnapshot snapshot);

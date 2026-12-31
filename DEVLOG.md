@@ -4,6 +4,35 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Auto-Advance Tests
+
+### Summary
+Tests of the countdown and of when slides advance by themselves. Three bugs turned up, and all are fixed.
+
+### Work Completed
+- **NDI without an output window:** slides never advanced for a stream alone, and hiding the output stopped the countdown for the stream. Now it runs as long as an output or a stream shows the slide.
+- **Confidence monitor:** if it connected during a pause, it didn't show the countdown at all. After a crash of the control app, it kept showing the old one.
+- **Resuming:** "(paused)" stayed next to the countdown for up to a second.
+
+### Technical Decisions
+- **`updateAutoAdvanceForAudience()`** is called whenever a display appears or goes away. A display that joins no longer starts a running countdown again, or ends a pause.
+
+### Testing
+- New `AutoAdvanceTest`, with the real control window. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- The README mentions group-level timers. They work and are saved, but nothing in the user interface sets them.
+- Pausing starts the current second again, so each pause can add up to a second.
+
+### Next Steps
+- Tests of the ESV and API.Bible replies.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Tests of the Messages Between Processes
 
 ### Summary

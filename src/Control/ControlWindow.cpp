@@ -280,10 +280,10 @@ ControlWindow::ControlWindow(QWidget* parent)
     });
     connect(m_autoAdvanceTimer, &AutoAdvanceTimer::stateChanged, this, [this]() {
         m_livePreviewPanel->setAutoAdvanceActive(m_autoAdvanceTimer->isActive());
+        // First the time, which also removes an earlier "(paused)"
+        m_livePreviewPanel->setAutoAdvanceCountdown(m_autoAdvanceTimer->remainingSeconds(),
+                                                    m_autoAdvanceTimer->totalDuration());
         m_livePreviewPanel->setAutoAdvancePaused(m_autoAdvanceTimer->isPaused());
-        if (!m_autoAdvanceTimer->isActive()) {
-            m_livePreviewPanel->setAutoAdvanceCountdown(0, 0);
-        }
         broadcastAutoAdvanceState();
     });
 
@@ -1369,6 +1369,12 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
     // operator may have blacked the screen out. Sending only to this display,
     // rather than calling showLive(), leaves that choice intact
     // and doesn't disturb displays that are already running.
+
+    // Also without a presentation: after a crash of this app, the confidence
+    // monitor still shows the countdown of back then
+    if (clientType == "confidence")
+        broadcastAutoAdvanceState();
+
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation || presentation->slideCount() == 0)
         return;
@@ -1385,8 +1391,7 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
     m_ipcServer->sendToClientType(clientType, liveOutputMessage());
 
     // The countdown stopped if the output went away
-    if (clientType == "output")
-        startAutoAdvanceForCurrentSlide();
+    updateAutoAdvanceForAudience();
 }
 
 void ControlWindow::onPrevSlide()
@@ -1652,11 +1657,7 @@ void ControlWindow::onScreenStatus(const QJsonObject& status)
         m_confidenceVisible = visible;
     } else if (clientType == "output" && m_outputVisible != visible) {
         m_outputVisible = visible;
-        // Don't advance through slides nobody can see
-        if (visible)
-            startAutoAdvanceForCurrentSlide();
-        else
-            m_autoAdvanceTimer->stop();
+        updateAutoAdvanceForAudience();
     }
     updatePreviewStates();
 }
@@ -1676,7 +1677,7 @@ void ControlWindow::sendScreenSettings()
 void ControlWindow::updatePreviewStates()
 {
     // If the client disconnected entirely, it's no longer visible
-    bool wasOutputVisible = m_outputVisible;
+    const bool hadAudience = hasAudienceOutput();
     if (!m_ipcServer->hasClientType("output"))
         m_outputVisible = false;
     if (!m_ipcServer->hasClientType("confidence"))
@@ -1694,10 +1695,8 @@ void ControlWindow::updatePreviewStates()
     m_slideGridView->viewport()->update();
     m_slideListView->viewport()->update();
 
-    // Stop auto-advance if output just went away
-    if (wasOutputVisible && !m_outputVisible) {
-        m_autoAdvanceTimer->stop();
-    }
+    if (hadAudience && !hasAudienceOutput())
+        updateAutoAdvanceForAudience();
 }
 
 void ControlWindow::applySlidePreviewSize(const QString& size)
@@ -2301,13 +2300,23 @@ void ControlWindow::startAutoAdvanceForCurrentSlide()
 {
     m_liveAutoAdvance = autoAdvanceDuration();
 
-    // Don't start auto-advance if output is not actively displaying
-    if (!m_outputVisible || m_isBlackout || m_isWhiteout || m_isTextCleared || m_isBackgroundCleared
+    // Don't start auto-advance if nobody can see the slide
+    if (!hasAudienceOutput() || m_isBlackout || m_isWhiteout || m_isTextCleared || m_isBackgroundCleared
         || m_liveAutoAdvance <= 0) {
         m_autoAdvanceTimer->stop();
         return;
     }
     m_autoAdvanceTimer->startCountdown(m_liveAutoAdvance);
+}
+
+void ControlWindow::updateAutoAdvanceForAudience()
+{
+    // Don't advance through slides nobody can see. A countdown that others are
+    // already watching goes on (or stays paused) when another display joins.
+    if (!hasAudienceOutput())
+        m_autoAdvanceTimer->stop();
+    else if (!m_autoAdvanceTimer->isActive())
+        startAutoAdvanceForCurrentSlide();
 }
 
 void ControlWindow::broadcastAutoAdvanceState()
@@ -3983,13 +3992,7 @@ void ControlWindow::toggleOutputDisplay()
         // Client received the toggle, flip our visibility tracking
         m_outputVisible = !m_outputVisible;
         updatePreviewStates();
-
-        // Stop or restart auto-advance based on new visibility
-        if (m_outputVisible) {
-            startAutoAdvanceForCurrentSlide();
-        } else {
-            m_autoAdvanceTimer->stop();
-        }
+        updateAutoAdvanceForAudience();
     }
 }
 
