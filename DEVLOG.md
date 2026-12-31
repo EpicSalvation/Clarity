@@ -4,6 +4,42 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Bible Importer and CCLI Report Tests
+
+### Summary
+Tests for the six Bible formats and the CCLI report. They turned up wrong numbers in the report table and several mistakes in imported verses.
+
+### Work Completed
+- **CCLI report table:** after sorting by a column and changing the period, numbers were shown next to the wrong song. The exports were not affected. The most used songs come first now, as intended.
+- **CCLI report CSV:** quotes in event names broke the columns, and a title with `%2` in it was mixed up with the other cells.
+- **OSIS:** files that mark verses with separate start and end tags couldn't be imported at all.
+- **Footnotes, cross-references and headings** were part of the verse text in OSIS, USX and USFX. USFM had headings in it, and word attributes.
+- **Zefania:** any note or formatting in a verse made the whole import fail.
+- **USFX:** merged verses (`1-2`) were missing. Without end tags, the last verse of a chapter was filed under the next one.
+- **USX, USFX:** words were joined where a verse goes on in a new paragraph.
+- **Red letters:** too short if a word in them was marked up, and unfinished if a speech spans verses.
+- **TSV:** an incomplete line crashed Clarity.
+
+### Technical Decisions
+- **One `VerseCollector` for OSIS, USX and USFX**, because all had the same mistakes. It follows what is open instead of expecting elements to be inside each other: verses, paragraphs and speeches overlap.
+
+### Testing
+- New `BibleImporterTest` and `CcliReportTest`. They failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Tested with small files written for the tests, not with published translations.
+- Bibles that are already imported keep the mistakes. They have to be imported again.
+- Merged verses are only found under their first number.
+
+### Next Steps
+- Import a few published translations and compare them.
+
+### Commit(s)
+Branch: `claude/importer-and-report-tests`
+
+---
+
 ## 2026-12-30 - Song Import and Bible Reference Tests
 
 ### Summary

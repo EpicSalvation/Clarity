@@ -74,6 +74,7 @@ void CCLIReportDialog::setupUI()
     m_reportTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_reportTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_reportTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_reportTable->sortByColumn(3, Qt::DescendingOrder);   // Most used first
     m_reportTable->setSortingEnabled(true);
     mainLayout->addWidget(m_reportTable, 1);
 
@@ -198,6 +199,9 @@ void CCLIReportDialog::generateReport()
               });
 
     // Populate table
+    // Not sorted while filling it: a row would move as soon as its first cell is
+    // set, and the other cells would end up in the row of another song
+    m_reportTable->setSortingEnabled(false);
     m_reportTable->setRowCount(m_reportData.count());
     for (int i = 0; i < m_reportData.count(); ++i) {
         const ReportEntry& entry = m_reportData[i];
@@ -213,6 +217,8 @@ void CCLIReportDialog::generateReport()
         m_reportTable->setItem(i, 4, new QTableWidgetItem(entry.usageDates.join(", ")));
     }
 
+    m_reportTable->setSortingEnabled(true);
+
     // Update summary
     m_summaryLabel->setText(QString("Total: %1 song(s), %2 use(s) in selected period")
                             .arg(m_reportData.count())
@@ -227,6 +233,9 @@ void CCLIReportDialog::generateReport()
 
 QString CCLIReportDialog::generateCsvContent() const
 {
+    // Quotes inside a cell are doubled
+    const auto cell = [](QString text) { return '"' + text.replace("\"", "\"\"") + '"'; };
+
     QStringList lines;
 
     // Header
@@ -234,19 +243,9 @@ QString CCLIReportDialog::generateCsvContent() const
 
     // Data rows
     for (const ReportEntry& entry : m_reportData) {
-        // Escape double quotes in CSV by doubling them
-        QString escapedTitle = entry.title;
-        escapedTitle.replace("\"", "\"\"");
-        QString escapedAuthor = entry.author;
-        escapedAuthor.replace("\"", "\"\"");
-
-        QString line = QString("\"%1\",\"%2\",\"%3\",%4,\"%5\"")
-            .arg(escapedTitle)
-            .arg(entry.ccliNumber)
-            .arg(escapedAuthor)
-            .arg(entry.usageCount)
-            .arg(entry.usageDates.join("; "));
-        lines.append(line);
+        lines.append(QStringList{cell(entry.title), cell(entry.ccliNumber), cell(entry.author),
+                                 QString::number(entry.usageCount),
+                                 cell(entry.usageDates.join("; "))}.join(','));
     }
 
     return lines.join("\n");
