@@ -167,7 +167,8 @@ void SlideGridDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         painter->setPen(QPen(LIVE_COLOR, 3));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(thumbnailRect.adjusted(1, 1, -1, -1), kCornerRadius - 1, kCornerRadius - 1);
-        drawLiveBadge(painter, thumbnailRect, qBound(16, thumbnailRect.height() / 6, 28));
+        if (m_liveBadgeShown)
+            drawLiveBadge(painter, thumbnailRect, qBound(16, thumbnailRect.height() / 6, 28));
     } else if (!isSelected) {
         // Hairline outline keeps light slides from bleeding into the canvas
         painter->setPen(QPen(option.palette.color(QPalette::Mid)));

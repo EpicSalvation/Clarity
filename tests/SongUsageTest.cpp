@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QSignalSpy>
 #include <QTimer>
 
 #include <memory>
@@ -82,8 +83,13 @@ public:
         QVERIFY(QMetaObject::invokeMethod(&window, songId == first ? "gotoFirstSlide" : "gotoLastSlide",
                                           Qt::DirectConnection));
     }
-    /// Long enough for a song to count
-    void sing() { QTest::qWait(TICK_MS * 40); }
+    /// Long enough for a song to count (10 ticks). Waits for the clock to tick rather than
+    /// for some time to pass: on a busy Mac it ticks much slower than it should.
+    void sing()
+    {
+        QSignalSpy ticks(window.findChild<QTimer*>("songUsageTimer"), &QTimer::timeout);
+        QTRY_VERIFY_WITH_TIMEOUT(ticks.count() >= 15, 20000);
+    }
     int uses(int id) const { return library->getSong(id).usageCount(); }
 
     /// As if everything so far had happened earlier

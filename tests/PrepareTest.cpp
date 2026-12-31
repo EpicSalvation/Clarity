@@ -222,6 +222,13 @@ public:
     SlideGridView* grid() { return window.findChild<SlideGridView*>(); }
     QAbstractButton* button(const char* name) { return window.findChild<QAbstractButton*>(name); }
 
+    void setOutputVisible(bool visible)
+    {
+        output.sendMessage({{"type", "screenStatus"}, {"clientType", "output"},
+                            {"available", true}, {"visible", visible}});
+        QTest::qWait(30);
+    }
+
     void settle()
     {
         // Updates are bundled and sent from the event loop
@@ -255,6 +262,20 @@ private:
     IpcClient output{"output"};
     IpcClient confidence{"confidence"};
 };
+
+/// How much of an entry has the color of the live markers
+int redPixels(QAbstractItemView* view, const QModelIndex& index)
+{
+    const QRect visible = view->visualRect(index) & view->viewport()->rect();
+    const QImage image = view->viewport()->grab(visible).toImage();
+    int red = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            red += c.red() > 200 && c.green() < 60 && c.blue() < 60 ? 1 : 0;
+        }
+    return red;
+}
 
 using Action = std::function<void(Service&)>;
 
@@ -570,8 +591,13 @@ private slots:
     {
         // Rearranged scripture is replaced by a slide group
         Service service;
+        // A copy, because opening a Bible can upgrade the file
+        QTemporaryDir folder;
+        const QString biblePath = folder.filePath("bible.db");
+        QVERIFY(QFile::copy(CLARITY_STOCK_BIBLE, biblePath));
+        QVERIFY(QFile::setPermissions(biblePath, QFile::ReadOwner | QFile::WriteOwner));
         BibleDatabase bible;
-        QVERIFY(bible.initialize(CLARITY_STOCK_BIBLE));
+        QVERIFY(bible.initialize(biblePath));
         auto* passage = new ScriptureItem("John 3:16-18", "KJV", &bible);
         passage->setOneVersePerSlide(true);
         service.model->insertItem(4, passage);
@@ -675,15 +701,7 @@ private slots:
     {
         Service service;
         const auto hasRed = [](QAbstractItemView* view, const QModelIndex& index) {
-            const QRect visible = view->visualRect(index) & view->viewport()->rect();
-            const QImage image = view->viewport()->grab(visible).toImage();
-            int red = 0;
-            for (int y = 0; y < image.height(); ++y)
-                for (int x = 0; x < image.width(); ++x) {
-                    const QColor c = image.pixelColor(x, y);
-                    red += c.red() > 200 && c.green() < 60 && c.blue() < 60 ? 1 : 0;
-                }
-            return red > 100;
+            return redPixels(view, index) > 100;
         };
         auto* list = service.window.findChild<QListView*>("playlistView");
         // Wider than the playlist: the badge must still be in sight
@@ -701,6 +719,41 @@ private slots:
         QVERIFY(!hasRed(service.grid(), service.inGrid("A")));
         QVERIFY(hasRed(list, list->model()->index(Service::SONG, 0)));
         QVERIFY(!hasRed(list, list->model()->index(Service::GROUP + 1, 0)));
+    }
+
+    void noLiveBadgesWithoutAnOutput()
+    {
+        Service service;
+        auto* list = service.window.findChild<QListView*>("playlistView");
+        const auto inPlaylist = [&] {
+            return redPixels(list, list->model()->index(Service::SONG, 0));
+        };
+        const auto inGrid = [&] { return redPixels(service.grid(), service.inGrid("one")); };
+        const int playlistBadge = inPlaylist();
+        const int badgeAndBorder = inGrid();
+        QVERIFY(playlistBadge > 100);
+
+        // The confidence monitor is still connected, but it isn't the audience's
+        service.setOutputVisible(false);
+        QCOMPARE(inPlaylist(), 0);
+        const int border = inGrid();
+        QVERIFY2(border > 100, "the current slide lost its border");
+        QVERIFY2(border < badgeAndBorder - 100, "the badge is still there");
+
+        service.setOutputVisible(true);
+        QCOMPARE(inPlaylist(), playlistBadge);
+        QCOMPARE(inGrid(), badgeAndBorder);
+
+        // A livestream is an audience too
+        service.setOutputVisible(false);
+        {
+            IpcClient ndi("ndi");
+            ndi.connectToServer();
+            QTRY_COMPARE(inPlaylist(), playlistBadge);
+            QCOMPARE(inGrid(), badgeAndBorder);
+        }
+        QTRY_COMPARE(inPlaylist(), 0);
+        QCOMPARE(inGrid(), border);
     }
 
     // ---- Escape and clickers ----------------------------------------------

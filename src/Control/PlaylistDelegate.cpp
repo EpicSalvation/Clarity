@@ -34,7 +34,7 @@ void PlaylistDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opti
                              const QModelIndex& index) const
 {
     QStyledItemDelegate::paint(painter, option, index);
-    if (index.row() != m_liveItem) return;
+    if (!m_liveBadgeShown || index.row() != m_liveItem) return;
 
     // Vertically centered. It covers the end of a long name; the full name is
     // in the tooltip.

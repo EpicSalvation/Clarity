@@ -61,6 +61,14 @@ public:
     int currentSlideIndex() const { return m_currentSlideIndex; }
 
     /**
+     * @brief Whether the current slide has a "LIVE" badge
+     *
+     * Off if there is no output. The slide keeps its border, because it is
+     * the one that will be shown when an output starts.
+     */
+    void setLiveBadgeShown(bool shown) { m_liveBadgeShown = shown; }
+
+    /**
      * @brief Invalidate the thumbnail cache
      *
      * Call this when slides are modified to force re-rendering
@@ -80,6 +88,7 @@ public:
 private:
     QSize m_thumbnailSize;          ///< Size of each thumbnail (default 160x90)
     int m_currentSlideIndex;        ///< Index of currently displayed slide
+    bool m_liveBadgeShown = false;  ///< Whether an output is showing the current slide
     int m_spacing;                  ///< Spacing around thumbnails
     QString m_redLetterColor;       ///< Color for red letter text
 

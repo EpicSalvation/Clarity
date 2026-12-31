@@ -403,7 +403,7 @@ int main(int argc, char* argv[])
     }
 
     QApplication app(argc, argv);
-    isolateStorage();
+    isolateStorage(isDisplay);
     if (isDisplay)
         return runFakeDisplay();
 

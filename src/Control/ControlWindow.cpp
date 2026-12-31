@@ -1251,12 +1251,10 @@ void ControlWindow::showLive()
 
 int ControlWindow::readableSongId() const
 {
-    // Only what the congregation can read. The confidence monitor is for the
-    // people on stage; NDI is a livestream or another screen.
-    const bool shown = m_outputVisible || m_ndiVisible;
+    // Only what the congregation can read
     const bool hidden = m_isBlackout || m_isWhiteout || m_isTextCleared;
     Presentation* presentation = m_presentationModel->presentation();
-    if (!shown || hidden || !presentation || presentation->currentSlideRemoved()) return 0;
+    if (!hasAudienceOutput() || hidden || !presentation || presentation->currentSlideRemoved()) return 0;
 
     auto* songItem = qobject_cast<SongItem*>(presentation->currentItem());
     if (!songItem) return 0;
@@ -1689,6 +1687,12 @@ void ControlWindow::updatePreviewStates()
     m_livePreviewPanel->setOutputActive(m_outputVisible);
     m_livePreviewPanel->setConfidenceActive(m_confidenceVisible);
     m_livePreviewPanel->setNdiActive(m_ndiVisible);
+
+    // Nothing is live if there is no output to show it
+    m_slideDelegate->setLiveBadgeShown(hasAudienceOutput());
+    m_playlistDelegate->setLiveBadgeShown(hasAudienceOutput());
+    m_slideGridView->viewport()->update();
+    m_slideListView->viewport()->update();
 
     // Stop auto-advance if output just went away
     if (wasOutputVisible && !m_outputVisible) {

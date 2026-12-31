@@ -38,7 +38,7 @@ static const QMap<QString, QString> BOOK_ABBREVIATIONS = {
     {"ps", "Psalms"}, {"psalm", "Psalms"}, {"psa", "Psalms"}, {"psm", "Psalms"}, {"pss", "Psalms"},
     {"prov", "Proverbs"}, {"pro", "Proverbs"}, {"prv", "Proverbs"}, {"pr", "Proverbs"},
     {"eccl", "Ecclesiastes"}, {"ecc", "Ecclesiastes"}, {"ec", "Ecclesiastes"}, {"qoh", "Ecclesiastes"},
-    {"song", "Song of Solomon"}, {"sos", "Song of Solomon"}, {"so", "Song of Solomon"}, {"canticles", "Song of Solomon"}, {"cant", "Song of Solomon"},
+    {"song", "Song of Solomon"}, {"sos", "Song of Solomon"}, {"so", "Song of Solomon"}, {"song of songs", "Song of Solomon"}, {"canticles", "Song of Solomon"}, {"cant", "Song of Solomon"},
     {"isa", "Isaiah"}, {"is", "Isaiah"},
     {"jer", "Jeremiah"}, {"je", "Jeremiah"}, {"jr", "Jeremiah"},
     {"lam", "Lamentations"}, {"la", "Lamentations"},
@@ -251,6 +251,9 @@ QString BibleDatabase::normalizeBookName(const QString& name) const
     normalized.replace(QRegularExpression("^first\\s+"), "1 ");
     normalized.replace(QRegularExpression("^second\\s+"), "2 ");
     normalized.replace(QRegularExpression("^third\\s+"), "3 ");
+    normalized.replace(QRegularExpression("^iii\\s+"), "3 ");
+    normalized.replace(QRegularExpression("^ii\\s+"), "2 ");
+    normalized.replace(QRegularExpression("^i\\s+"), "1 ");
 
     if (m_bookAbbreviations.contains(normalized)) {
         return m_bookAbbreviations[normalized];
@@ -260,10 +263,26 @@ QString BibleDatabase::normalizeBookName(const QString& name) const
     return QString();
 }
 
+/// Evens out the ways to write the same reference: "Jn. 3:16 – 17" is "Jn 3:16-17"
+static QString cleanReference(const QString& text)
+{
+    QString cleaned = text;
+
+    // Word and most websites write ranges with a dash instead of a hyphen
+    static const QRegularExpression dashes("[\\x{2010}-\\x{2015}\\x{2212}]");
+    cleaned.replace(dashes, "-");
+    static const QRegularExpression spaceAroundSigns("\\s*([-:])\\s*");
+    cleaned.replace(spaceAroundSigns, "\\1");
+    // "Jn. 3:16"
+    static const QRegularExpression abbreviationDot("(?<=[A-Za-z])\\.");
+    cleaned.replace(abbreviationDot, " ");
+    return cleaned.simplified();
+}
+
 BibleReference BibleDatabase::parseReference(const QString& text)
 {
     BibleReference ref;
-    QString cleaned = text.trimmed();
+    const QString cleaned = cleanReference(text);
 
     // Pattern for book name (may start with number): captures book with optional leading number
     // Examples: "John", "1 John", "1John", "Song of Solomon"
@@ -346,21 +365,81 @@ BibleReference BibleDatabase::parseReference(const QString& text)
 
 QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference, const QString& translation)
 {
-    BibleReference ref = parseReference(reference);
-    if (!ref.isValid) {
-        qWarning() << "Invalid Bible reference:" << reference;
-        return QList<BibleVerse>();
-    }
+    // "John 3:16,18-20,4:1; Romans 5:8": later parts leave out what stays the same
+    QList<BibleVerse> verses;
+    QString previousBook;
+    int previousChapter = 0;   // 0 if whole chapters are listed: "Psalm 23,24"
 
-    // Normalize book name
-    QString normalizedBook = normalizeBookName(ref.book);
-    if (normalizedBook.isEmpty()) {
-        qWarning() << "Unknown book name:" << ref.book;
-        return QList<BibleVerse>();
-    }
-    ref.book = normalizedBook;
+    static const QRegularExpression separator("[,;]");
+    static const QRegularExpression onlyVerses("^\\d+(-\\d+)?$");
+    static const QRegularExpression chapterAndVerses("^\\d+:");
+    qsizetype start = 0;
+    while (start <= reference.size()) {
+        qsizetype end = reference.indexOf(separator, start);
+        if (end < 0) end = reference.size();
+        QString part = cleanReference(reference.mid(start, end - start));
+        if (!previousBook.isEmpty()) {
+            // After a semicolon, a number alone is a chapter
+            const bool sameChapter = previousChapter > 0 && reference[start - 1] == ',';
+            if (onlyVerses.match(part).hasMatch() && sameChapter)
+                part = QString("%1 %2:%3").arg(previousBook).arg(previousChapter).arg(part);
+            else if (onlyVerses.match(part).hasMatch() || chapterAndVerses.match(part).hasMatch())
+                part = previousBook + ' ' + part;
+        }
+        start = end + 1;
 
-    return lookupParsedReference(ref, translation.isEmpty() ? m_defaultTranslation : translation);
+        BibleReference ref = parseReference(part);
+        if (ref.isValid)
+            ref.book = normalizeBookName(ref.book);
+        if (!ref.isValid || ref.book.isEmpty()) {
+            // Not the parts that were understood: nobody would notice the gap
+            qWarning() << "Invalid Bible reference:" << reference;
+            return {};
+        }
+        verses += lookupParsedReference(ref, translation.isEmpty() ? m_defaultTranslation : translation);
+        previousBook = ref.book;
+        previousChapter = ref.startVerse > 0 ? ref.endChapter : 0;
+    }
+    return verses;
+}
+
+QString BibleDatabase::referenceTo(const QList<BibleVerse>& verses)
+{
+    // Whether nothing is left out between two verses
+    const auto follows = [this](const BibleVerse& a, const BibleVerse& b) {
+        if (a.book != b.book) return false;
+        if (a.chapter == b.chapter) return b.verse == a.verse + 1;
+        if (b.chapter != a.chapter + 1 || b.verse != 1) return false;
+        BibleReference both;
+        both.book = a.book;
+        both.startChapter = a.chapter;
+        both.startVerse = a.verse;
+        both.endChapter = b.chapter;
+        both.endVerse = b.verse;
+        return lookupParsedReference(both, a.translation).size() == 2;
+    };
+
+    QString text;
+    for (qsizetype i = 0; i < verses.size();) {
+        const BibleVerse& first = verses[i];
+        qsizetype end = i + 1;
+        while (end < verses.size() && follows(verses[end - 1], verses[end]))
+            ++end;
+        const BibleVerse& last = verses[end - 1];
+
+        if (i == 0 || verses[i - 1].book != first.book)
+            text += (i == 0 ? "" : "; ") + first.reference();
+        else if (verses[i - 1].chapter != first.chapter)
+            text += QString(",%1:%2").arg(first.chapter).arg(first.verse);
+        else
+            text += QString(",%1").arg(first.verse);
+        if (last.chapter != first.chapter)
+            text += QString("-%1:%2").arg(last.chapter).arg(last.verse);
+        else if (last.verse != first.verse)
+            text += QString("-%1").arg(last.verse);
+        i = end;
+    }
+    return text;
 }
 
 QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref, const QString& translation)
@@ -434,6 +513,26 @@ QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref
     return results;
 }
 
+/// Turns what the user typed into a query for SQLite's full-text search, to
+/// which an apostrophe or a comma is a syntax error
+static QString toSearchQuery(const QString& input)
+{
+    // "a phrase", or anything up to the next space
+    static const QRegularExpression token("\"[^\"]+\"|\\S+");
+    static const QRegularExpression harmless("^(\"[^\"]+\"|\\w+\\*?)$",
+                                             QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression letter("\\w", QRegularExpression::UseUnicodePropertiesOption);
+    QStringList terms;
+    for (auto it = token.globalMatch(input); it.hasNext();) {
+        QString term = it.next().captured();
+        if (!term.contains(letter)) continue;
+        if (!harmless.match(term).hasMatch())
+            term = '"' + term.remove('"') + '"';
+        terms << term;
+    }
+    return terms.join(' ');
+}
+
 QList<BibleVerse> BibleDatabase::searchKeyword(const QString& keyword, int maxResults)
 {
     QList<BibleVerse> results;
@@ -453,6 +552,11 @@ QList<BibleVerse> BibleDatabase::searchKeyword(const QString& keyword, int maxRe
     QStringList tables = m_database.tables();
 
     QString sql;
+    const QString searchQuery = toSearchQuery(keyword);
+    if (searchQuery.isEmpty()) {
+        return results;
+    }
+
     if (tables.contains("verses_fts")) {
         // Use full-text search
         sql = R"(
@@ -480,7 +584,7 @@ QList<BibleVerse> BibleDatabase::searchKeyword(const QString& keyword, int maxRe
     query.prepare(sql);
 
     if (tables.contains("verses_fts")) {
-        query.bindValue(":keyword", keyword);
+        query.bindValue(":keyword", searchQuery);
     } else {
         query.bindValue(":keyword", QString("%%1%").arg(keyword));
     }

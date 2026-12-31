@@ -260,6 +260,39 @@ Song Song::fromJson(const QJsonObject& json)
     return song;
 }
 
+/// Reads the content of a <lines> element, up to its end tag
+static QString readOpenLyricsLines(QXmlStreamReader& reader)
+{
+    QString text;
+    bool hasBreaks = false;
+    for (int depth = 1; depth > 0 && !reader.atEnd();) {
+        reader.readNext();
+        if (reader.isStartElement()) {
+            if (reader.name() == QLatin1String("comment")) {
+                reader.skipCurrentElement();
+                continue;
+            }
+            // Chords and formatting can enclose lyrics, so only the tags go
+            if (reader.name() == QLatin1String("br")) {
+                text += QChar::LineSeparator;
+                hasBreaks = true;
+            }
+            ++depth;
+        } else if (reader.isEndElement()) {
+            --depth;
+        } else if (reader.isCharacters()) {
+            text += reader.text();
+        }
+    }
+
+    // With <br/>, line ends in the file are only formatting. Without, they are
+    // all there is.
+    QStringList lines = text.split(hasBreaks ? QChar(QChar::LineSeparator) : QChar('\n'));
+    for (QString& line : lines)
+        line = line.simplified();
+    return lines.join('\n').trimmed();
+}
+
 Song Song::fromOpenLyrics(const QString& xml)
 {
     Song song;
@@ -274,7 +307,10 @@ Song Song::fromOpenLyrics(const QString& xml)
 
             // Parse title
             if (name == "title") {
-                song.m_title = reader.readElementText();
+                // The first one is the main title
+                const QString title = reader.readElementText();
+                if (song.m_title.isEmpty())
+                    song.m_title = title;
             }
             // Parse author
             else if (name == "author") {
@@ -317,10 +353,11 @@ Song Song::fromOpenLyrics(const QString& xml)
 
                 // Read verse content (lines elements)
                 QStringList lines;
-                while (!(reader.tokenType() == QXmlStreamReader::EndElement && reader.name() == QString("verse"))) {
-                    reader.readNext();
-                    if (reader.tokenType() == QXmlStreamReader::StartElement && reader.name() == QString("lines")) {
-                        lines.append(reader.readElementText());
+                while (reader.readNextStartElement()) {
+                    if (reader.name() == QLatin1String("lines")) {
+                        lines.append(readOpenLyricsLines(reader));
+                    } else {
+                        reader.skipCurrentElement();
                     }
                 }
 
@@ -333,7 +370,9 @@ Song Song::fromOpenLyrics(const QString& xml)
     }
 
     if (reader.hasError()) {
+        // Half a song would only be noticed when the rest is missing on screen
         qWarning() << "OpenLyrics XML parsing error:" << reader.errorString();
+        return Song();
     }
 
     return song;
@@ -358,7 +397,7 @@ Song Song::fromPlainText(const QString& text, const QString& title)
     );
 
     // Pattern to detect CCLI metadata lines
-    static QRegularExpression ccliSongPattern(R"(^CCLI Song #(\d+))", QRegularExpression::CaseInsensitiveOption);
+    static QRegularExpression ccliSongPattern(R"(^CCLI Song #\s*(\d+))", QRegularExpression::CaseInsensitiveOption);
     static QRegularExpression ccliLicensePattern(R"(^CCLI License)", QRegularExpression::CaseInsensitiveOption);
     static QRegularExpression copyrightPattern(R"(^©|\(c\)|For use solely with)", QRegularExpression::CaseInsensitiveOption);
 
@@ -547,6 +586,8 @@ Song Song::fromUsrFile(const QString& content)
             if (sectionName.startsWith("S ") || sectionName.startsWith("s ")) {
                 inSongSection = true;
                 ccliNumber = sectionName.mid(2).trimmed();
+                if (ccliNumber.startsWith('A', Qt::CaseInsensitive))
+                    ccliNumber.remove(0, 1);   // "[S A22025]" is song 22025
                 song.setCcliNumber(ccliNumber);
             } else {
                 inSongSection = false;
@@ -573,11 +614,15 @@ Song Song::fromUsrFile(const QString& content)
         else if (key.compare("Author", Qt::CaseInsensitive) == 0) {
             // Authors are pipe-delimited
             QStringList authors = value.split('|', Qt::SkipEmptyParts);
+            for (QString& author : authors)
+                author = author.trimmed();
             song.setAuthor(authors.join(", "));
         }
         else if (key.compare("Copyright", Qt::CaseInsensitive) == 0) {
             // Copyright entries are pipe-delimited
             QStringList copyrights = value.split('|', Qt::SkipEmptyParts);
+            for (QString& copyright : copyrights)
+                copyright = copyright.trimmed();
             song.setCopyright(copyrights.join("; "));
         }
         else if (key.compare("Fields", Qt::CaseInsensitive) == 0) {
@@ -591,6 +636,11 @@ Song Song::fromUsrFile(const QString& content)
     // Parse sections from Fields and Words
     // Fields: tab-delimited section names like "Vers 1\tChorus 1\tVers 2"
     // Words: tab-delimited lyrics, /n for newlines within each section
+    // The tabs can be real ones or written as "/t"
+    if (!fieldsLine.contains('\t') && !wordsLine.contains('\t')) {
+        fieldsLine.replace("/t", "\t");
+        wordsLine.replace("/t", "\t");
+    }
     if (!fieldsLine.isEmpty() && !wordsLine.isEmpty()) {
         QStringList sectionNames = fieldsLine.split('\t', Qt::KeepEmptyParts);
         QStringList sectionLyrics = wordsLine.split('\t', Qt::KeepEmptyParts);

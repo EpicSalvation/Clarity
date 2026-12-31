@@ -95,6 +95,13 @@ public:
     QList<BibleVerse> lookupReference(const QString& reference, const QString& translation = QString());
 
     /**
+     * @brief The reference that finds exactly these verses, in this order
+     *
+     * E.g. "John 3:16,18-20; Romans 5:8". The opposite of lookupReference().
+     */
+    QString referenceTo(const QList<BibleVerse>& verses);
+
+    /**
      * @brief Search verses by keyword or phrase
      * @param keyword Search term
      * @param maxResults Maximum number of results to return

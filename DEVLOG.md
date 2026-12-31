@@ -4,6 +4,71 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - Song Import and Bible Reference Tests
+
+### Summary
+Importing songs and finding Bible passages had no tests. Writing them turned up several bugs, one of which made Clarity hang.
+
+### Work Completed
+- **OpenLyrics:** a song with `<br/>` line breaks (the normal way to write them) or a cut-off file made the import run forever. Chords and comments are handled. A damaged file is reported as a failure instead of importing part of the song. The first title is used, not the last.
+- **SongSelect text:** with `CCLI Song # 22025`, the number was lost, and author and license lines became lyrics.
+- **SongSelect USR:** `[S A22025]` is song 22025. Sections separated by a written `/t` are split.
+- **Files:** old Windows encoding, UTF-16 and old Mac line ends. `St. Anne.txt` is no longer called "St".
+- **Bible references:** dashes from Word and websites, spaces around signs, `Jn.`, `I John`, `Song of Songs`, and lists such as `John 3:16,18; Romans 5:8`.
+- **Choosing verses:** selecting John 3:16 and 3:18 also put 3:17 on the slides, and verses of different books gave "Scripture not found". `BibleDatabase::referenceTo()` names exactly the selected verses.
+- **Keyword search** with an apostrophe or comma (`Lord's`) found nothing.
+- **Tests:** every test program starts with empty settings (`isolateStorage()`). `ScreenOverrideTest` failed when it ran after `PrepareTest`, which leaves the transition set to "cut".
+
+### Technical Decisions
+- **A reference that is only partly understood finds nothing.** Missing verses would only be noticed on screen.
+- **After a semicolon a number alone is a chapter**, after a comma a verse: `John 3:16; 4` is chapter 4.
+
+### Testing
+- New `SongImportTest` and `BibleReferenceTest`. They failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- The USR changes follow the format as other programs describe it. Not tested with a real file from SongSelect.
+- The "Import Song" file dialog doesn't offer `.usr` files. Batch import and drag and drop do.
+
+### Next Steps
+- Tests for the Bible importers and the CCLI report.
+
+### Commit(s)
+Branch: `claude/live-badge-and-import-fixes`
+
+---
+
+## 2026-12-30 - No LIVE Badge Without an Output
+
+### Summary
+The LIVE badges in the playlist and the slide grid are only shown while an output is showing. Before, they claimed that a slide was live even if no output had been started.
+
+### Work Completed
+- `ControlWindow::updatePreviewStates()` switches the badges of `PlaylistDelegate` and `SlideGridDelegate`. It already runs whenever a display connects, disconnects, or is shown or hidden.
+- `hasAudienceOutput()` is the one answer to whether there is an audience, also for the CCLI report.
+- `PrepareTest` uses a copy of `data/bible.db`. Before, every run changed the file in the source folder, because opening it upgrades the schema.
+
+### Technical Decisions
+- **NDI counts as an output**, the confidence monitor doesn't, as in the CCLI report.
+- **The current slide keeps its red border.** It is the slide that appears when an output starts, and it can differ from the selected one.
+
+### Testing
+- New test `PrepareTest::noLiveBadgesWithoutAnOutput`: output hidden and shown, NDI connected and disconnected.
+- Full suite on Windows.
+
+### Issues/Blockers
+- On Windows the tests print nothing under CTest, so the reason for a failure is only visible when running the test program with `-o file,txt`.
+
+### Next Steps
+- Check it with a real projector.
+- Make test messages visible on Windows.
+
+### Commit(s)
+Branch: `claude/live-badge-and-import-fixes`
+
+---
+
 ## 2026-12-31 - Log Files, Correct Qt Version
 
 ### Summary
