@@ -27,12 +27,14 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
     void setLiveItem(int row) { m_liveItem = row; }   ///< -1 for none
+    void setLiveBadgeShown(bool shown) { m_liveBadgeShown = shown; }   ///< Off if there is no output
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override;
 
 private:
     int m_liveItem = -1;
+    bool m_liveBadgeShown = false;
 };
 
 } // namespace Clarity

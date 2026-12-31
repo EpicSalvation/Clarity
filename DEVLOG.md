@@ -4,6 +4,35 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-30 - No LIVE Badge Without an Output
+
+### Summary
+The LIVE badges in the playlist and the slide grid are only shown while an output is showing. Before, they claimed that a slide was live even if no output had been started.
+
+### Work Completed
+- `ControlWindow::updatePreviewStates()` switches the badges of `PlaylistDelegate` and `SlideGridDelegate`. It already runs whenever a display connects, disconnects, or is shown or hidden.
+- `hasAudienceOutput()` is the one answer to whether there is an audience, also for the CCLI report.
+
+### Technical Decisions
+- **NDI counts as an output**, the confidence monitor doesn't, as in the CCLI report.
+- **The current slide keeps its red border.** It is the slide that appears when an output starts, and it can differ from the selected one.
+
+### Testing
+- New test `PrepareTest::noLiveBadgesWithoutAnOutput`: output hidden and shown, NDI connected and disconnected.
+- Full suite on Windows.
+
+### Issues/Blockers
+- On Windows the tests print nothing under CTest, so the reason for a failure is only visible when running the test program with `-o file,txt`.
+
+### Next Steps
+- Check it with a real projector.
+- Make test messages visible on Windows.
+
+### Commit(s)
+Branch: `claude/live-badge-and-import-fixes`
+
+---
+
 ## 2026-12-31 - Log Files, Correct Qt Version
 
 ### Summary

@@ -353,6 +353,10 @@ private:
     // Media drawer state
     int m_drawerExpandedHeight = 200;  ///< Remembered drawer height when expanded
 
+    /// Whether the congregation or a livestream gets the output. The confidence
+    /// monitor doesn't count: it is for the people on stage.
+    bool hasAudienceOutput() const { return m_outputVisible || m_ndiVisible; }
+
     // Song uses for the CCLI report
     int readableSongId() const;   ///< In the library; 0 or less if the congregation sees no song
     void trackSongUsage();        ///< Runs every second
