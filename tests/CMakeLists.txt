@@ -51,11 +51,19 @@ target_compile_definitions(SavedServiceTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME SavedService COMMAND SavedServiceTest)
 
+# What counts as a use in the CCLI report.
+add_executable(SongUsageTest SongUsageTest.cpp TestSupport.h)
+target_link_libraries(SongUsageTest PRIVATE ClarityControlForTests)
+add_test(NAME SongUsage COMMAND SongUsageTest)
+
 # Double-clicking a presentation, sample songs, updates.
 add_executable(FirstUseTest FirstUseTest.cpp TestSupport.h)
 target_link_libraries(FirstUseTest PRIVATE ClarityControlForTests)
 target_compile_definitions(FirstUseTest PRIVATE
     CLARITY_SAMPLES="${CMAKE_SOURCE_DIR}/samples/songs.json")
+# It installs sample songs next to itself, where other tests would find them
+set_target_properties(FirstUseTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/firstuse")
 add_test(NAME FirstUse COMMAND FirstUseTest)
 
 # Who may use the phone remote.
@@ -76,7 +84,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse RemoteSecurity PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage RemoteSecurity PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

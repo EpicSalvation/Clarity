@@ -143,6 +143,10 @@ bool SongLibrary::updateSong(int id, const Song& song)
     updated.setUid(m_songs[index].uid());
     updated.setModified(updated.hasSameContent(m_songs[index]) ? m_songs[index].modified()
                                                                : QDateTime::currentDateTimeUtc());
+    // The uses belong to the library. Imported songs have none, and a copy that
+    // was open in the editor may have missed some.
+    updated.setUsageHistory(m_songs[index].usageHistory());
+    updated.setLastUsed(m_songs[index].lastUsed());
     m_songs[index] = updated;
     emit songUpdated(id);
     return true;
@@ -235,8 +239,9 @@ void SongLibrary::recordUsage(int id, const QString& eventName)
     int index = indexOf(id);
     if (index >= 0) {
         SongUsage usage(QDateTime::currentDateTime(), eventName);
+        // Without songUpdated(): the song itself is the same. Presentations
+        // would rebuild its slides and ask to be saved.
         m_songs[index].addUsage(usage);
-        emit songUpdated(id);
         qDebug() << "SongLibrary: Recorded usage for song" << id << "event:" << eventName;
     }
 }
@@ -316,6 +321,10 @@ void SongLibrary::addSamples(const QString& path)
     const QJsonArray songs = QJsonDocument::fromJson(file.readAll()).object()["songs"].toArray();
     if (songs.isEmpty())
         qWarning() << "No songs in the sample library" << path;
+    // Presentations of older versions only have the number of a song. Numbers far
+    // away from theirs make sure that, on a new computer, such a song is
+    // reported as missing and not replaced by a sample.
+    m_nextId = qMax(m_nextId, 1000001);
     for (const QJsonValue& value : songs) {
         Song song = Song::fromJson(value.toObject());
         song.setAddedDate(QDateTime());   // now, not when the sample was written

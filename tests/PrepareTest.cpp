@@ -445,14 +445,15 @@ private slots:
         other.setSections({{"verse", "Verse 1", "other"}});
         const int id = service.library->addSong(other);
         service.model->insertItem(0, new SongItem(id, service.library));
+        service.window.findChild<QTimer*>("songUsageTimer")->setInterval(5);   // instead of a second
         service.clickItem(0);
-        service.settle();
+        QTest::qWait(200);
         const auto uses = [&] {
             return service.library->getSong(id).usageCount();
         };
         QCOMPARE(uses(), 0);
         service.clickSlide("other");
-        QCOMPARE(uses(), 1);
+        QTRY_COMPARE(uses(), 1);
     }
 
     // ---- Changing the live slide itself -----------------------------------

@@ -4,6 +4,45 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - CCLI Report Counts What Was Shown
+
+### Summary
+A song now counts as used once per service, and only if the congregation could read it. Before, every song that was clicked counted.
+
+### Work Completed
+- **Preparing no longer counts.** The output or NDI must be running, visible, and not black, white or without text. The confidence monitor doesn't count.
+- **Skipping past a song doesn't count.** Its lyrics must be on screen for 10 seconds in total.
+- **Restarting Clarity or opening the file again** during a service doesn't count twice.
+- **A second service counts**, also if Clarity stays open in between. It was missed before, as were the uses in a presentation opened without closing the previous one.
+- A song that was live before the output was opened counts now.
+- **Counting left the presentation "unsaved"** and rebuilt the slides of the live song.
+- **"Update existing" in the batch import deleted a song's uses.** They are kept.
+- **Sample songs** got the numbers 1 to 3. On a new computer, presentations of older versions would have shown them in place of missing songs. They have high numbers now.
+
+### Technical Decisions
+- **What a use is**: CCLI (US) asks for an entry per service with the songs whose words were projected. Clarity doesn't know when a service ends, so a song that returns within an hour of last being seen belongs to the same one.
+- **Asking once per second** which song can be read, instead of reacting to each event: there are many ways to hide a slide, and a forgotten one would make the numbers wrong.
+- The rule is in `SongUsageTracker`, which gets the time passed in, so tests can simulate a whole morning.
+
+### Testing
+- New `SongUsageTest`. 11 of its first 19 checks failed before the change.
+- Full suite on Linux, and the real app with a real output display.
+
+### Issues/Blockers
+- **Uses recorded before this change stay as they are.** Which of them were only clicks can't be told.
+- A rehearsal with the output on counts if it is more than an hour before the service.
+- Two services less than an hour apart, from a song's last appearance to its next, count as one.
+- Deleting a song from the library still removes its uses from the report.
+- Not tested on Windows or Mac.
+
+### Next Steps
+- Undo memory, log files.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-30 - First-Use Problems
 
 ### Summary

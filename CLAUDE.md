@@ -282,6 +282,9 @@ What is on screen and what the operator is looking at are two different slides.
 - `m_liveSlide` is the slide as the audience sees it. Use it, not `resolvedSlideAt()`, for anything that shows the live slide.
 - After deleting the live slide, `currentSlideRemoved()` is true and the screen is black.
 
+### Song uses (CCLI report)
+Churches report these numbers for licensing. `ControlWindow::trackSongUsage()` asks every second which song the congregation can read, and `SongUsageTracker` decides whether that is a new use. Anything new that hides or shows the output must be covered by `readableSongId()`. Recording a use must not emit `songUpdated()`.
+
 ### Sending from the server
 Writing to a dead client removes it from `IpcServer::m_clients` during the write. Never loop over `m_clients` itself while sending; use `writeTo()` on a copy of the list.
 

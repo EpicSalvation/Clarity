@@ -237,6 +237,20 @@ private slots:
         QCOMPARE(again.findChild<SongLibrary*>()->songCount(), 0);
     }
 
+    // Files of older versions only have the number of a song. On a new computer
+    // they must report it as missing, not show a sample that has that number.
+    void sampleSongsAreNotMistakenForOthers()
+    {
+        installSamples();
+        ControlWindow window;
+        auto* library = window.findChild<SongLibrary*>();
+        QVERIFY(library->songCount() >= 3);
+        const int id = library->addSong(Song());
+        for (int old = 1; old <= 1000; ++old)
+            QVERIFY(library->indexOf(old) < 0);
+        QVERIFY(id > 1000);   // nor one that is added next
+    }
+
     void existingLibraryIsLeftAlone_data()
     {
         QTest::addColumn<QByteArray>("content");

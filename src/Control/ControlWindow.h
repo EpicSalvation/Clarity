@@ -12,6 +12,7 @@
 #include "Core/SettingsManager.h"
 #include "Core/BibleDatabase.h"
 #include "Core/SongLibrary.h"
+#include "Core/SongUsageTracker.h"
 #include <QSet>
 #include "Core/ThemeManager.h"
 #include "Core/MediaLibrary.h"
@@ -352,8 +353,10 @@ private:
     // Media drawer state
     int m_drawerExpandedHeight = 200;  ///< Remembered drawer height when expanded
 
-    // Song usage tracking (prevents duplicate records per session)
-    QSet<int> m_recordedSongUsage;  ///< Song IDs that have been recorded this session
+    // Song uses for the CCLI report
+    int readableSongId() const;   ///< In the library; 0 or less if the congregation sees no song
+    void trackSongUsage();        ///< Runs every second
+    SongUsageTracker m_songUsageTracker;
 
     bool m_updateCheckInitiated = false;
 };

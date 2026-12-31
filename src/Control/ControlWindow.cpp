@@ -118,6 +118,11 @@ ControlWindow::ControlWindow(QWidget* parent)
     m_autosaveTimer->setInterval(AUTOSAVE_DELAY_MS);
     connect(m_autosaveTimer, &QTimer::timeout, this, &ControlWindow::autosaveForRecovery);
 
+    auto* usageTimer = new QTimer(this);
+    usageTimer->setObjectName("songUsageTimer");   // for the tests, which can't wait that long
+    connect(usageTimer, &QTimer::timeout, this, &ControlWindow::trackSongUsage);
+    usageTimer->start(1000);   // SongUsageTracker counts seconds
+
     setupUI();
     setupShortcuts();
 
@@ -1023,7 +1028,6 @@ void ControlWindow::closePresentation()
     m_undoManager->clear();
     m_currentFilePath.clear();
     markClean();
-    m_recordedSongUsage.clear();
 
     showStartupScreen();
 }
@@ -1226,34 +1230,6 @@ void ControlWindow::showLive()
     updateLivePreview();
     sendToOutputs(outputMessage(liveSlide()));
 
-    PresentationItem* currentItem = presentation->currentItem();
-    if (currentItem) {
-        // Record song usage for CCLI reporting (only once per song per session)
-        if (currentItem->type() == PresentationItem::SongItemType &&
-            m_settingsManager->usageTrackingEnabled()) {
-            SongItem* songItem = qobject_cast<SongItem*>(currentItem);
-            int songId = songItem->songId();
-            // Shown from the presentation file: count it for the version of the
-            // song in the library, so that the CCLI report is complete
-            if (!songItem->isInLibrary())
-                songId = m_songLibrary->findSameWork(songItem->song());
-            if (songId > 0) {
-                if (!m_recordedSongUsage.contains(songId)) {
-                    m_recordedSongUsage.insert(songId);
-
-                    // Get event name from presentation title or default setting
-                    QString eventName = m_settingsManager->defaultEventName();
-                    if (presentation->title() != "Untitled" && !presentation->title().isEmpty()) {
-                        eventName = presentation->title();
-                    }
-
-                    m_songLibrary->recordUsage(songId, eventName);
-                    m_songLibrary->saveLibrary();
-                }
-            }
-        }
-    }
-
     // Send the enhanced version (next slide, position, notes) to confidence monitors
     m_lastConfidenceMessage = {};   // a blackout may have blanked them since
     sendToConfidence();
@@ -1263,6 +1239,42 @@ void ControlWindow::showLive()
 
     // Start auto-advance timer for the new slide
     startAutoAdvanceForCurrentSlide();
+}
+
+int ControlWindow::readableSongId() const
+{
+    // Only what the congregation can read. The confidence monitor is for the
+    // people on stage; NDI is a livestream or another screen.
+    const bool shown = m_outputVisible || m_ndiVisible;
+    const bool hidden = m_isBlackout || m_isWhiteout || m_isTextCleared;
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!shown || hidden || !presentation || presentation->currentSlideRemoved()) return 0;
+
+    auto* songItem = qobject_cast<SongItem*>(presentation->currentItem());
+    if (!songItem) return 0;
+    // Shown from the presentation file: count it for the version of the song in
+    // the library, so that the CCLI report is complete
+    return songItem->isInLibrary() ? songItem->songId()
+                                   : m_songLibrary->findSameWork(songItem->song());
+}
+
+void ControlWindow::trackSongUsage()
+{
+    if (!m_settingsManager->usageTrackingEnabled()) return;
+
+    const int songId = readableSongId();
+    if (songId <= 0) return;
+
+    const QList<SongUsage> history = m_songLibrary->getSong(songId).usageHistory();
+    const QDateTime lastUse = history.isEmpty() ? QDateTime() : history.last().dateTime;
+    if (!m_songUsageTracker.update(songId, lastUse, QDateTime::currentDateTime())) return;
+
+    // Get event name from presentation title or default setting
+    const QString title = m_presentationModel->presentation()->title();
+    m_songLibrary->recordUsage(songId, title.isEmpty() || title == "Untitled"
+                                           ? m_settingsManager->defaultEventName() : title);
+    if (!m_songLibrary->saveLibrary())
+        qWarning() << "The use of song" << songId << "could not be saved";
 }
 
 void ControlWindow::updateLivePreview()

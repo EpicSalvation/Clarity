@@ -61,7 +61,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Batch import** with duplicate detection by CCLI number
 - **Drag & drop** import support
 - **Search** by title, author, lyrics, or CCLI number
-- **Usage tracking** for CCLI reporting
+- **Usage tracking** for CCLI reporting: a song counts once per service, after its lyrics were on the output or livestream for 10 seconds
 - **CCLI Report generator** with date range filtering and CSV/text export
 - **SongSelect search** opens browser search on Google or SongSelect directly
 

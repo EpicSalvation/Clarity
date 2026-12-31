@@ -17,6 +17,7 @@
 #include "Control/StartupWidget.h"
 #include "Core/BibleDatabase.h"
 #include "Core/BibleImporter.h"
+#include "Core/IpcClient.h"
 #include "Core/MediaLibrary.h"
 #include "Core/Presentation.h"
 #include "Core/PresentationModel.h"
@@ -242,8 +243,11 @@ private slots:
         const int id = other.library->addSong(makeSong("Grace (short)", {"different"}, "123"));
         QCOMPARE(other.open(m_path), QStringList());
         QCOMPARE(other.slides(), QStringList({"Grace", "grace one"}));
+        IpcClient display("output");   // only what the congregation sees counts
+        display.connectToServer();
+        other.window->findChild<QTimer*>("songUsageTimer")->setInterval(5);   // not a second
         QVERIFY(QMetaObject::invokeMethod(other.window.get(), "gotoLastSlide"));
-        QCOMPARE(other.library->getSong(id).usageCount(), 1);
+        QTRY_COMPARE(other.library->getSong(id).usageCount(), 1);
     }
 
     void libraryEditsStillReachSavedServices()
