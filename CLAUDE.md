@@ -105,8 +105,19 @@ clarity/
   website, and `-Check` to verify. CI runs the `-Check`.
 - See "Releasing" in README.md for the full procedure.
 
+### Protecting User Data
+- Load and save JSON library files through `JsonLibraryFile`. Never write over a
+  file that couldn't be read.
+- Never store user data in the program folder; the installer owns it.
+  `config/Clarity/songs.json` there holds the sample songs. They are copied into
+  the library once, when there is no library file yet, and only read.
+- Use `markClean()` rather than setting `m_isDirty = false`; it also removes the
+  crash-recovery copy.
+- Run `ctest --test-dir build --output-on-failure` after changing any of this.
+
 ### Error Handling
 - Never silently fail; log errors with `qWarning()` or `qCritical()`
+- All messages go to log files (`LogFile`), which users send to others for help. Never log the text of slides, passwords, PINs or API keys
 - IPC disconnection: output keeps displaying current slide, control shows status
 - Validate all JSON before processing
 
@@ -204,36 +215,79 @@ Clears the output display (black screen).
 **Fields**:
 - `type` (string, required): Always `"clearOutput"`
 
-**Usage**: Sent from ControlWindow clear button (ControlWindow.cpp:207-209)
+**Usage**: Sent by `ControlWindow::onClearOutput()` for a blackout (`B`, Escape, or after the live slide was deleted)
 
 ---
 
-#### 5. Clear Text (Server → Client)
-Clears text from the output display while preserving the current background.
+#### 5. White screen, clear text, clear background
+These have no messages of their own. The control app works out the resulting slide in `ControlWindow::liveSlide()` and sends it as `slideData` with `"transitionType": "cut"`. The preview shows that same slide, so the screen can't differ from what the operator sees.
 
-```json
-{ "type": "clearText" }
-```
-
-**Fields**:
-- `type` (string, required): Always `"clearText"`
-
-**Usage**: Sent from ControlWindow via `T` key or Clear Text button. Toggle behavior — pressing again restores the slide.
+**Usage**: `W`, `T` and `R` keys or the buttons under the output preview. Pressing again restores the slide.
 
 ---
 
-#### 6. Clear Background (Server → Client)
-Replaces the background with a contrasting solid color while preserving the text. The background color is chosen based on text luminance (light text → black, dark text → white).
+#### 6. Set Screen (Server → Client)
+Moves a running display when the screen setting changes. Handled by `DisplayWindow`.
 
 ```json
-{ "type": "clearBackground", "backgroundColor": "#000000" }
+{ "type": "setScreen", "screen": 1, "avoid": -1 }
 ```
 
 **Fields**:
-- `type` (string, required): Always `"clearBackground"`
-- `backgroundColor` (string, required): Hex color for the replacement background
+- `screen` (integer, required): Screen index, or `-1` for automatic (a screen other than the primary one)
+- `avoid` (integer, confidence only): The output's screen setting, so an automatic confidence monitor stays off it
 
-**Usage**: Sent from ControlWindow via `R` key or Clear BG button. Toggle behavior — pressing again restores the slide.
+---
+
+#### 7. Screen Status (Client → Server)
+Sent by the output and confidence displays on connection and whenever their window is shown, hidden or loses its screen.
+
+```json
+{ "type": "screenStatus", "clientType": "output", "available": true, "visible": true, "ownScreen": true }
+```
+
+**Fields**:
+- `available` (boolean): Whether the screen the display belongs on is connected
+- `visible` (boolean): Whether the window is showing
+- `ownScreen` (boolean): Whether automatic selection has used a non-primary screen. If the display crashes, its replacement is started with `--wait-for-own-screen` so it can't cover the operator's screen
+
+---
+
+#### 8. Closing (Client → Server)
+Sent by every client on a normal exit. A client that disconnects **without** it has crashed, and the control app restarts it if it was showing.
+
+```json
+{ "type": "closing" }
+```
+
+---
+
+#### 9. Open File (second Clarity → Server)
+Only one control window runs at a time. A second one, started by double-clicking a `.cly`, sends this, waits for the answer and exits. See `SingleInstance`.
+
+```json
+{ "type": "openFile", "path": "/home/me/sunday.cly" }
+{ "type": "openFileAccepted" }
+```
+
+**Fields**:
+- `path` (string): Absolute path, or empty to only bring the window to the front
+
+**Usage**: Handled by `ControlWindow::openFromOutside()`, which asks before replacing what is on screen and waits while a dialog is open. The answer is sent before the file is opened.
+
+### Live and viewed slide
+What is on screen and what the operator is looking at are two different slides.
+- `Presentation::currentSlideIndex()` is the live one, `viewedSlideIndex()` / `viewedItemIndex()` the selected one. Commands act on the viewed one. Both follow their slide through every change (`SlideBookmark`), so never adjust them by hand.
+- `ControlWindow::goLive()` is the only way to put a different slide on screen. Call it only for something the operator did to show a slide.
+- After changing the presentation, don't send anything. `refreshLive()` runs by itself and updates the displays only if the live slide changed.
+- `m_liveSlide` is the slide as the audience sees it. Use it, not `resolvedSlideAt()`, for anything that shows the live slide.
+- After deleting the live slide, `currentSlideRemoved()` is true and the screen is black.
+
+### Song uses (CCLI report)
+Churches report these numbers for licensing. `ControlWindow::trackSongUsage()` asks every second which song the congregation can read, and `SongUsageTracker` decides whether that is a new use. Anything new that hides or shows the output must be covered by `readableSongId()`. Recording a use must not emit `songUpdated()`.
+
+### Sending from the server
+Writing to a dead client removes it from `IpcServer::m_clients` during the write. Never loop over `m_clients` itself while sending; use `writeTo()` on a copy of the list.
 
 ## Data Models
 
@@ -362,6 +416,44 @@ Complete JSON representation of a presentation document.
 
 ---
 
+### Edits of Generated Slides
+
+Slides of songs and scripture are regenerated from the library. What the user changes on one of them is stored in the item, in `slideEdits`, and applies to that presentation only. The library is never changed.
+
+```json
+"slideEdits": [
+  { "index": 3, "sourceHash": "7f1c...", "occurrence": 0, "section": "Verse 2",
+    "text": "Edited lyrics", "notes": "Slower", "autoAdvanceDuration": 7 }
+]
+```
+
+- `sourceHash`, `occurrence`: hash of the unedited text and which slide with that text it is (the 2nd chorus is `1`). The edit follows its slide by these; `index` is only the fallback.
+- `section`: section label. If the text changed in the library, notes and timing are kept for the same section, and the library's text is shown.
+- `text`, `richText`, `slideTemplate`, `textZones`: only present if the text was edited.
+- `ownBackground`: only present if it differs from the default.
+
+**Implementation**: `PresentationItem::editSlide()` and `matchEditsToSlides()`. Anything that rearranges slides must call `rearrangeSlideEdits()`.
+
+---
+
+### What a Saved Presentation Carries
+
+A `.cly` must show the same service on another computer. IDs and paths mean nothing there, so never save one without what is needed to check it.
+
+- **Songs**: `"songId"` plus `"song"`, a copy of the song. `SongLibrary::findSaved()` decides on opening whether the library has it: the same `uid` (then the library's version is shown, with later edits, unless the copy's `modified` time is newer), or identical title and lyrics. Otherwise the copy is shown. Use `SongItem::song()`, never `getSong(songId())`.
+- **Scripture**: `"translation"` plus `"verses"`, the text. The database is only asked if there are no verses yet.
+- **Videos**: `"backgroundVideoPath"` plus a top-level `"videos"` object, path → fingerprint (`SavedVideos`). Anything that stores a video path must use that key.
+- **Images** are embedded.
+
+Files of older versions have none of these additions. Open every `.cly` through `ControlWindow::loadPresentation()`.
+
+---
+
+### Pictures in JSON
+Write and read every picture of a presentation with `PictureJson::write()` / `read()`, never `toBase64()` directly. Undo snapshots (`Presentation::snapshot()`) then share it instead of copying it at each edit. JSON made while a `PictureJson::Sharing` exists contains references only: never save or send it.
+
+---
+
 ### File Format Specification
 
 #### File Extension
@@ -478,7 +570,7 @@ Window {
 ## Build Instructions
 
 ### Prerequisites
-- Qt 6.5+ with: Core, Widgets, Quick, Network
+- Qt 6.10+ with: Core, Gui, Widgets, Quick, Network, Sql, Multimedia, WebSockets, LinguistTools, OpenGL, Svg
 - CMake 3.16+
 - C++17 compatible compiler
 
@@ -561,7 +653,8 @@ The devlog serves multiple purposes:
 
 ## Key Constraints
 
-- **Windows primary development**, but keep code cross-platform (no Windows-specific APIs)
+- **Windows primary development**, but keep code cross-platform (no platform-specific APIs)
+  - Approved exception: `SleepBlocker.cpp` calls `SetThreadExecutionState` (Windows) and `IOPMAssertionCreateWithName` (macOS), because Qt can't keep the computer awake. Keep it confined to that file
 - **Performance**: Slide transitions must feel instant (<50ms)
 - **Reliability**: Output must keep displaying if control crashes
 - **Simplicity**: Phase 1 is minimal; resist adding features not listed

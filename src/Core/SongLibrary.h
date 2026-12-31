@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "JsonLibraryFile.h"
 #include "Song.h"
 #include <QObject>
 #include <QList>
@@ -136,10 +137,32 @@ public:
      */
     QList<Song> findByCcliNumber(const QString& ccliNumber) const;
 
+    /// Adds the songs of another library file, if there is one at @p path.
+    /// The file itself belongs to the program folder and is only read.
+    void addSamples(const QString& path);
+
     /**
-     * @brief Get the library file path
+     * @brief Find the song that a presentation file has a copy of
+     *
+     * Either the same song, unless its lyrics are older than the copy, or one with
+     * exactly the same title and lyrics. Never just a similar one: its lyrics
+     * would replace what was prepared.
+     * @return The song's ID, or -1
      */
-    QString libraryPath() const { return m_libraryPath; }
+    int findSaved(const Song& copy) const;
+
+    /**
+     * @brief Find a song that is the same work, although its lyrics may differ
+     *
+     * Good enough for counting its use, not for showing it.
+     * @return The song's ID, or -1
+     */
+    int findSameWork(const Song& song) const;
+
+    /**
+     * @brief The file behind this library, for reporting load problems
+     */
+    const JsonLibraryFile& storage() const { return m_storage; }
 
 signals:
     /**
@@ -168,8 +191,10 @@ private:
      */
     int nextId();
 
+    bool hasUid(const QString& uid) const;
+
     QList<Song> m_songs;
-    QString m_libraryPath;
+    JsonLibraryFile m_storage;
     int m_nextId;
 };
 

@@ -158,6 +158,31 @@ struct SlideStyle {
         slide.setTextBandBlur(textBandBlur);
     }
 
+    bool operator==(const SlideStyle& o) const {
+        return backgroundColor == o.backgroundColor && textColor == o.textColor
+            && fontFamily == o.fontFamily && fontSize == o.fontSize
+            && backgroundType == o.backgroundType
+            && gradientStops == o.gradientStops && gradientType == o.gradientType
+            && gradientAngle == o.gradientAngle
+            && radialCenterX == o.radialCenterX && radialCenterY == o.radialCenterY
+            && radialRadius == o.radialRadius
+            && backgroundImagePath == o.backgroundImagePath
+            && backgroundImageData == o.backgroundImageData
+            && backgroundVideoPath == o.backgroundVideoPath && videoLoop == o.videoLoop
+            && dropShadowEnabled == o.dropShadowEnabled && dropShadowColor == o.dropShadowColor
+            && dropShadowOffsetX == o.dropShadowOffsetX && dropShadowOffsetY == o.dropShadowOffsetY
+            && dropShadowBlur == o.dropShadowBlur
+            && overlayEnabled == o.overlayEnabled && overlayColor == o.overlayColor
+            && overlayBlur == o.overlayBlur
+            && textContainerEnabled == o.textContainerEnabled
+            && textContainerColor == o.textContainerColor
+            && textContainerPadding == o.textContainerPadding
+            && textContainerRadius == o.textContainerRadius
+            && textContainerBlur == o.textContainerBlur
+            && textBandEnabled == o.textBandEnabled && textBandColor == o.textBandColor
+            && textBandBlur == o.textBandBlur;
+    }
+
     /**
      * @brief Extract a SlideStyle from a Slide's current properties
      */
@@ -257,6 +282,20 @@ public:
     // Metadata
     int id() const { return m_id; }
     void setId(int id) { m_id = id; }
+
+    /// Identifies the song on every computer, unlike id(), which is only a
+    /// number in one library. Assigned by SongLibrary; stays when the song is
+    /// edited or travels in a presentation file.
+    QString uid() const { return m_uid; }
+    void setUid(const QString& uid) { m_uid = uid; }
+
+    /// When title or lyrics were last edited; invalid if never. Tells which of
+    /// two versions of a song is newer.
+    QDateTime modified() const { return m_modified; }
+    void setModified(const QDateTime& time) { m_modified = time; }
+
+    /// Same title and lyrics
+    bool hasSameContent(const Song& other) const;
 
     QString title() const { return m_title; }
     void setTitle(const QString& title) { m_title = title; }
@@ -373,6 +412,8 @@ public:
 
 private:
     int m_id;
+    QString m_uid;
+    QDateTime m_modified;
     QString m_title;
     QString m_author;
     QString m_copyright;

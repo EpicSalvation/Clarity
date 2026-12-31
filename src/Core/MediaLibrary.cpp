@@ -4,9 +4,7 @@
 #include "MediaLibrary.h"
 #include <QStandardPaths>
 #include <QFile>
-#include <QSaveFile>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QUuid>
 #include <QDebug>
 #include <QCryptographicHash>
@@ -15,11 +13,11 @@ namespace Clarity {
 
 MediaLibrary::MediaLibrary(QObject* parent)
     : QObject(parent)
+    // The library lives in the user's app data directory
+    , m_libraryPath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                    + "/MediaLibrary")
+    , m_index(m_libraryPath + "/index.json", "items")
 {
-    // Set up library path in user's app data directory
-    QString appDataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    m_libraryPath = appDataPath + "/MediaLibrary";
-
     ensureDirectoriesExist();
     loadIndex();
 }
@@ -64,29 +62,12 @@ QString MediaLibrary::videosPath() const
 
 void MediaLibrary::loadIndex()
 {
-    QString indexPath = m_libraryPath + "/index.json";
-    QFile file(indexPath);
-
-    if (!file.exists()) {
-        return;  // No index yet, that's fine
-    }
-
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open media library index:" << indexPath;
+    QJsonObject root;
+    if (!m_index.load(root))
         return;
-    }
-
-    QJsonParseError error;
-    QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
-    file.close();
-
-    if (error.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse media library index:" << error.errorString();
-        return;
-    }
 
     m_items.clear();
-    QJsonArray items = doc.object()["items"].toArray();
+    QJsonArray items = root["items"].toArray();
 
     for (const QJsonValue& value : items) {
         QJsonObject obj = value.toObject();
@@ -109,16 +90,6 @@ void MediaLibrary::loadIndex()
 
 void MediaLibrary::saveIndex()
 {
-    QString indexPath = m_libraryPath + "/index.json";
-    // Atomic write: never truncate the existing index until the new
-    // contents are fully on disk.
-    QSaveFile file(indexPath);
-
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to save media library index:" << indexPath;
-        return;
-    }
-
     QJsonArray items;
     for (const MediaItem& item : m_items) {
         QJsonObject obj;
@@ -135,11 +106,7 @@ void MediaLibrary::saveIndex()
     root["version"] = "1.0";
     root["items"] = items;
 
-    QJsonDocument doc(root);
-    file.write(doc.toJson(QJsonDocument::Indented));
-    if (!file.commit()) {
-        qWarning() << "Failed to write media library index:" << indexPath << file.errorString();
-    }
+    m_index.save(root);   // logs its own failures
 }
 
 QString MediaLibrary::generateUniqueFilename(const QString& originalName, MediaType type)
@@ -172,40 +139,32 @@ QString MediaLibrary::generateUniqueFilename(const QString& originalName, MediaT
     return targetPath;
 }
 
+QString MediaLibrary::fingerprint(const QString& path)
+{
+    QFile file(path);
+    if (!QFileInfo(path).isFile() || !file.open(QIODevice::ReadOnly))
+        return QString();
+    const QByteArray hash =
+        QCryptographicHash::hash(file.read(65536), QCryptographicHash::Sha256).toHex();
+    return QString::number(file.size()) + '-' + QString::fromLatin1(hash);
+}
+
+QString MediaLibrary::findByFingerprint(const QString& fingerprint) const
+{
+    if (fingerprint.isEmpty())
+        return QString();
+    for (const MediaItem& item : m_items) {
+        // Comparing the size first avoids opening most files
+        if (fingerprint.startsWith(QString::number(item.fileSize) + '-')
+            && MediaLibrary::fingerprint(item.libraryPath) == fingerprint)
+            return item.libraryPath;
+    }
+    return QString();
+}
+
 QString MediaLibrary::findExistingMedia(const QString& sourcePath) const
 {
-    QFile sourceFile(sourcePath);
-    if (!sourceFile.open(QIODevice::ReadOnly)) {
-        return QString();
-    }
-
-    // Calculate hash of source file (first 64KB for quick comparison)
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    hash.addData(sourceFile.read(65536));
-    QByteArray sourceHash = hash.result();
-    sourceFile.close();
-
-    // Check against existing items
-    for (const MediaItem& item : m_items) {
-        QFile libFile(item.libraryPath);
-        if (!libFile.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-
-        QCryptographicHash libHash(QCryptographicHash::Sha256);
-        libHash.addData(libFile.read(65536));
-        libFile.close();
-
-        if (libHash.result() == sourceHash) {
-            // Also verify file sizes match for extra certainty
-            QFileInfo sourceInfo(sourcePath);
-            if (sourceInfo.size() == item.fileSize) {
-                return item.libraryPath;
-            }
-        }
-    }
-
-    return QString();
+    return findByFingerprint(fingerprint(sourcePath));
 }
 
 QString MediaLibrary::addMedia(const QString& sourcePath, MediaType type)

@@ -45,7 +45,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 #### Remote Control
 - **Mobile web interface** for controlling presentations from phone/tablet
 - **QR code** for easy connection (click URL in status bar)
-- **PIN protection** to prevent unauthorized access
+- **PIN protection**, on by default with a random PIN; scanning the QR code enters it automatically
 - Real-time slide preview and navigation controls
 
 #### Multi-Language Support
@@ -56,11 +56,12 @@ Clarity now includes comprehensive presentation features suitable for worship se
 
 #### Song Library
 - **Song management** with title, author, copyright, CCLI number
+- **Sample songs** (public domain hymns) in a new library, to try things out
 - **Multiple import formats**: OpenLyrics XML, SongSelect TXT, SongSelect USR
 - **Batch import** with duplicate detection by CCLI number
 - **Drag & drop** import support
 - **Search** by title, author, lyrics, or CCLI number
-- **Usage tracking** for CCLI reporting
+- **Usage tracking** for CCLI reporting: a song counts once per service, after its lyrics were on the output or livestream for 10 seconds
 - **CCLI Report generator** with date range filtering and CSV/text export
 - **SongSelect search** opens browser search on Google or SongSelect directly
 
@@ -104,6 +105,10 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Confidence monitor** support
 - **Slide auto-advance** with per-slide and group-level timers
 - Save/load presentations (.cly format)
+- **Crash recovery** - unsaved work is backed up within seconds and offered again after a crash
+- **Sleep prevention** - Windows and macOS keep the computer and projector on while the output is showing
+- **Display recovery** - a display that crashes is restarted with whatever the audience should be seeing
+- **Damaged library protection** - a library file that can't be read is kept, never overwritten
 
 ## Architecture
 
@@ -132,19 +137,15 @@ Clarity now includes comprehensive presentation features suitable for worship se
 
 ### Prerequisites
 
-- Qt 6.5 or later
+- Qt 6.10 or later
 - CMake 3.16 or later
-- C++17 compatible compiler (GCC 7+, Clang 5+, MSVC 2017+)
+- C++17 compatible compiler that your Qt version supports (on Windows: MSVC 2022)
 - **FFmpeg** (optional, for video thumbnails)
 
 **Required Qt modules:**
-- Qt6::Core
-- Qt6::Widgets
-- Qt6::Quick
-- Qt6::Network
-- Qt6::Multimedia
-- Qt6::OpenGL
-- Qt5Compat::GraphicalEffects
+- Qt6::Core, Gui, Widgets, Quick, Network, Sql, Svg, OpenGL and LinguistTools
+- Qt6::Multimedia and Qt6::WebSockets (separate options in the Qt installer)
+- Qt6::Test (only for the automated tests)
 
 **Optional runtime dependencies:**
 - **NDI Tools** (for NDI output) — install from https://ndi.video/tools/
@@ -175,12 +176,23 @@ cmake --build .
 # Using Qt from official installer
 mkdir build
 cd build
-cmake -DCMAKE_PREFIX_PATH="C:/Qt/6.5.0/msvc2019_64" ..
+cmake -DCMAKE_PREFIX_PATH="C:/Qt/6.10.1/msvc2022_64" ..
 cmake --build . --config Release
 
 # Run
 .\Release\Clarity.exe
 ```
+
+### Running the Tests
+
+The tests are built with the app (pass `-DCLARITY_BUILD_TESTS=OFF` to skip them).
+They use their own storage folders and never touch your real songs or settings.
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+On Windows, add `-C Release` and make sure Qt's `bin` folder is on your `PATH`.
 
 ### FFmpeg Setup (for video thumbnails)
 
@@ -203,13 +215,31 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
    - Adjust text legibility settings as needed
 
 3. **Launch output display**: Click "Launch Output Display"
-   - Opens fullscreen on the selected monitor
+   - Opens fullscreen on a screen other than yours; choose a specific one under Settings > Display
+   - If that screen is unplugged, the output hides and comes back when the screen does
    - Automatically connects via IPC
 
-4. **Present**: Use keyboard shortcuts or click slides to navigate
+4. **Present**: Click a slide or use the keyboard to put it on screen
+   - Everything else is preparation and leaves the screen alone: clicking the playlist, adding, moving, undo, and editing other slides
+   - Right-click a slide to edit it without showing it
+   - The slide on screen is marked LIVE; "Back to live" returns to it
+   - Changes to the live slide itself show at once
    - Press F1 for keyboard shortcuts reference
 
 5. **Save/Load**: Use File menu to save and load presentations (.cly files)
+   - A saved presentation contains its songs, scripture and images, so it can be opened on another computer
+   - Double-click a `.cly` file to open it (set up by the Windows installer). If Clarity is already running, it opens there
+   - Videos are too large for that: keep them in the same folder as the presentation and copy both
+
+## When Something Goes Wrong
+
+Clarity writes log files. Open them with **Help > Open Log Folder**, and send the
+ones of that day if you ask somebody for help.
+
+- The control app and each display have a file of their own, named after the time they were started
+- A file that doesn't end with "Ended normally" is from a crash
+- They contain file paths (often with your user name) and song titles, but not the text of slides, passwords or API keys
+- Files older than 30 days are deleted, and all together take at most about 50 MB
 
 ## Project Structure
 
@@ -246,6 +276,7 @@ clarity/
 │   └── Confidence/        # Confidence monitor
 │       ├── ConfidenceMain.*
 │       └── qml/ConfidenceMonitor.qml
+├── tests/                 # Automated tests (Qt Test)
 └── resources/
     └── Resources.qrc
 ```

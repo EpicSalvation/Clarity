@@ -133,6 +133,21 @@ Slide SlideCanvasWidget::slide() const
     return buildCurrentSlide();
 }
 
+/// The slide's original HTML if the editor still shows the same text, otherwise
+/// empty. Without this, opening a slide and pressing OK would turn red-letter
+/// scripture plain: extractListHtml() only knows about lists.
+static QString unchangedRichText(const QTextEdit* editor, const QString& original)
+{
+    if (original.isEmpty())
+        return QString();
+    QTextDocument document;
+    document.setHtml(original);
+    // If it was a list, the user has just turned the list off
+    if (documentHasLists(&document) || document.toPlainText() != editor->toPlainText())
+        return QString();
+    return original;
+}
+
 Slide SlideCanvasWidget::buildCurrentSlide() const
 {
     Slide s = m_slide;
@@ -145,7 +160,8 @@ Slide SlideCanvasWidget::buildCurrentSlide() const
             if (documentHasLists(m_zoneEditors[i].editor->document()))
                 z.richText = extractListHtml(m_zoneEditors[i].editor, z.horizontalAlignment);
             else
-                z.richText.clear();
+                z.richText = unchangedRichText(m_zoneEditors[i].editor,
+                                               m_slide.textZones().value(i).richText);
             zones.append(z);
         }
         s.setTextZones(zones);
@@ -155,7 +171,7 @@ Slide SlideCanvasWidget::buildCurrentSlide() const
         if (documentHasLists(m_zoneEditors[0].editor->document()))
             s.setRichText(extractListHtml(m_zoneEditors[0].editor, m_zoneEditors[0].zone.horizontalAlignment));
         else
-            s.setRichText(QString());
+            s.setRichText(unchangedRichText(m_zoneEditors[0].editor, m_slide.richText()));
         s.setTextZones({});
     }
 

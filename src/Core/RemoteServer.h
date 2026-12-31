@@ -51,6 +51,14 @@ public:
     QString serverUrl() const;
 
     /**
+     * @brief The address for the QR code: includes the PIN, if one is required
+     *
+     * Scanning the code on the operator's screen then connects without typing.
+     * Don't show this address where the congregation can see it.
+     */
+    QString connectUrl() const;
+
+    /**
      * @brief Get the port number
      */
     quint16 port() const { return m_port; }

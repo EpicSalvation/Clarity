@@ -25,42 +25,11 @@
 #include <QElapsedTimer>
 #include <QDebug>
 #include <QUrl>
-#include <QFile>
-#include <QStandardPaths>
-
-// Log handler that writes all Qt debug/warning/critical messages to a file
-static QFile* s_logFile = nullptr;
-static void ndiLogHandler(QtMsgType type, const QMessageLogContext& context, const QString& msg)
-{
-    Q_UNUSED(context);
-    if (!s_logFile) return;
-    const char* prefix = "";
-    switch (type) {
-        case QtDebugMsg:    prefix = "DEBUG"; break;
-        case QtInfoMsg:     prefix = "INFO"; break;
-        case QtWarningMsg:  prefix = "WARN"; break;
-        case QtCriticalMsg: prefix = "CRIT"; break;
-        case QtFatalMsg:    prefix = "FATAL"; break;
-    }
-    QTextStream stream(s_logFile);
-    stream << "[" << prefix << "] " << msg << "\n";
-    stream.flush();
-}
 
 namespace Clarity {
 
 int NdiMain::run(int argc, char* argv[])
 {
-    // Set up file logging so we can diagnose issues (WIN32 GUI app has no console)
-    QString logPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/clarity-ndi.log";
-    QFile logFile(logPath);
-    if (logFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        s_logFile = &logFile;
-        qInstallMessageHandler(ndiLogHandler);
-    }
-
-    qDebug() << "NdiMain: Log file:" << logPath;
-
     // Force OpenGL as the scene graph backend — Qt 6 on Windows defaults to
     // D3D11 which won't work with our OpenGL FBO readback pipeline.
     // Must be called before QGuiApplication is constructed.

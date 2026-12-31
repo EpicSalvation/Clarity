@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "JsonLibraryFile.h"
 #include "Slide.h"
 #include <QObject>
 #include <QList>
@@ -55,7 +56,10 @@ public:
 
     QList<LibrarySlideGroup> search(const QString& query) const;
 
-    QString libraryPath() const { return m_libraryPath; }
+    /**
+     * @brief The file behind this library, for reporting load problems
+     */
+    const JsonLibraryFile& storage() const { return m_storage; }
 
 signals:
     void groupAdded(int id);
@@ -66,7 +70,7 @@ private:
     int nextId();
 
     QList<LibrarySlideGroup> m_groups;
-    QString m_libraryPath;
+    JsonLibraryFile m_storage;
     int m_nextId;
 };
 

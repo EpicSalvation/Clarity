@@ -4,6 +4,464 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Log Files, Correct Qt Version
+
+### Summary
+Clarity writes log files, so that it can be found out afterwards what went wrong in a service. The documentation names the Qt version that is really needed.
+
+### Work Completed
+- **Log files** for the control app and every display (`LogFile`), in the `logs` folder beside the media library. **Help > Open Log Folder** opens it.
+- The log contains every message that was reported before but went nowhere on Windows, the version and system, and the alerts shown to the operator.
+- A file that doesn't end with "Ended normally" is from a process that crashed or was killed.
+- Files are deleted after 30 days, or when all together exceed 50 MB.
+- The NDI output had its own log in the temporary folder. It uses the common one now.
+- The output no longer logs the first words of each slide.
+- **Qt 6.10** instead of 6.5 in README and CLAUDE.md, with the modules that are really used (Qt5Compat isn't). CMake checks the version, instead of failing later with a compiler error.
+
+### Technical Decisions
+- **One file per process**, so that several processes never write to the same one, and nothing has to be renamed while open (impossible on Windows).
+- **Every message is written at once.** Slower than collecting them, but the last ones before a crash are the interesting ones.
+- **No text of slides, PINs or keys**, because users send these files to others.
+
+### Testing
+- New `LogFileTest`.
+- Full suite on Linux. In the real app: output and control app crashed, in a home folder with a special character in its name.
+
+### Issues/Blockers
+- The log shows that and when a process crashed, not where in the code.
+- File paths in the log can contain the user's name.
+- Not tested on Windows or Mac.
+
+### Next Steps
+- All findings of the review are done. Test on Windows, then a pull request.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-31 - Undo Shares Pictures
+
+### Summary
+Undo kept up to 50 copies of every picture in the presentation. Now each picture is in memory once, however many steps there are.
+
+### Work Completed
+- Undo steps refer to pictures instead of containing them as text (`PictureJson`, `Presentation::snapshot()`).
+- Edits no longer wait for all pictures to be converted.
+- Undo and redo don't make new copies of the pictures either.
+
+### Technical Decisions
+- **Snapshots of the whole presentation stay.** They are simple and proven, and only the pictures were large.
+- **Sharing is switched on for a moment by an object** (`PictureJson::Sharing`), not passed as a parameter. Otherwise every `toJson()` and `fromJson()` between the presentation and its slides would need one.
+- **Still 50 steps**, and no memory limit.
+
+### Testing
+- New `UndoTest`: 30 slides with pictures of 0.7 MB and 50 edits. Before: 1583 MB and 66 ms per edit. After: 5 MB and less than 1 ms.
+- It also checks that pictures of slides, groups, songs and single song slides survive undo and redo unchanged.
+- Full suite on Linux, and the real app with a picture slide deleted and restored.
+
+### Issues/Blockers
+- A picture that was replaced or deleted stays in memory until its last undo step is dropped. That is needed to bring it back.
+- Not tested on Windows or Mac.
+
+### Next Steps
+- Log files, Qt version in the README.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-31 - CCLI Report Counts What Was Shown
+
+### Summary
+A song now counts as used once per service, and only if the congregation could read it. Before, every song that was clicked counted.
+
+### Work Completed
+- **Preparing no longer counts.** The output or NDI must be running, visible, and not black, white or without text. The confidence monitor doesn't count.
+- **Skipping past a song doesn't count.** Its lyrics must be on screen for 10 seconds in total.
+- **Restarting Clarity or opening the file again** during a service doesn't count twice.
+- **A second service counts**, also if Clarity stays open in between. It was missed before, as were the uses in a presentation opened without closing the previous one.
+- A song that was live before the output was opened counts now.
+- **Counting left the presentation "unsaved"** and rebuilt the slides of the live song.
+- **"Update existing" in the batch import deleted a song's uses.** They are kept.
+- **Sample songs** got the numbers 1 to 3. On a new computer, presentations of older versions would have shown them in place of missing songs. They have high numbers now.
+
+### Technical Decisions
+- **What a use is**: CCLI (US) asks for an entry per service with the songs whose words were projected. Clarity doesn't know when a service ends, so a song that returns within an hour of last being seen belongs to the same one.
+- **Asking once per second** which song can be read, instead of reacting to each event: there are many ways to hide a slide, and a forgotten one would make the numbers wrong.
+- The rule is in `SongUsageTracker`, which gets the time passed in, so tests can simulate a whole morning.
+
+### Testing
+- New `SongUsageTest`. 11 of its first 19 checks failed before the change.
+- Full suite on Linux, and the real app with a real output display.
+
+### Issues/Blockers
+- **Uses recorded before this change stay as they are.** Which of them were only clicks can't be told.
+- A rehearsal with the output on counts if it is more than an hour before the service.
+- Two services less than an hour apart, from a song's last appearance to its next, count as one.
+- Deleting a song from the library still removes its uses from the report.
+- Not tested on Windows or Mac.
+
+### Next Steps
+- Undo memory, log files.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - First-Use Problems
+
+### Summary
+Double-clicking a presentation opens it, a new library starts with sample songs, and users of a beta hear about new betas.
+
+### Work Completed
+- **Double-click**: Windows passed the file to Clarity, which never looked at its arguments. It now opens the file.
+- **Only one control window**: a second Clarity took the display connection from the first, and both saved the song library over each other. It now hands its file to the running one and exits (`SingleInstance`).
+- Opening this way asks before replacing what is on the output, offers to save changes, and waits while a dialog is open.
+- **Sample songs** were installed in a folder that Clarity never read. They are now added when there is no song library yet.
+- **Sample songs replaced**: "How Great Thou Art" was marked as public domain, but its English lyrics are under copyright. "Great Is Thy Faithfulness" still is in some countries. The samples are now "Amazing Grace", "Holy, Holy, Holy" and "It Is Well with My Soul".
+- **Updates**: every release so far is a beta, and betas were ignored by default, so the check always said "up to date". Whoever runs a beta now hears about betas, unless they turned that off.
+- `beta.10` was considered older than `beta.9`.
+- **Saved services** (follow-up): a lyric correction made on another computer was hidden by an older version of the same song in this library. Songs now have a `modified` time and the newer lyrics are shown.
+
+### Technical Decisions
+- **The IPC server doubles as the "already running" check**, so there is no lock file that a crash could leave behind.
+- **If the running Clarity doesn't answer** within 5 seconds, the user can start another one anyway. Refusing could leave a church without a screen.
+- **Samples are added once.** Deleting them leaves an empty library file, so they don't return.
+
+### Testing
+- New `FirstUseTest`. Its checks were confirmed to fail with the fixes taken out.
+- Full suite on Linux. In the real app: started with a file, started again with another, and started while the first one hung.
+
+### Issues/Blockers
+- **German and French are mostly untranslated**: 12 texts each, compared with 175 in Spanish. New texts of the last sessions aren't in any of them.
+- Existing users don't get the sample songs.
+- Versions up to 0.1.2-beta.1.2 still ignore betas. Their users must turn on "Include beta releases" or update by hand once.
+- Windows may flash the taskbar button instead of bringing the window forward.
+- Double-clicking on a Mac needs the app bundle that doesn't exist yet. Not tested on Windows or Mac.
+
+### Next Steps
+- CCLI overcounts, undo memory, log files.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Saved Services Open Correctly Everywhere
+
+### Summary
+A saved service could come back with other songs, another Bible translation or without its videos, mostly on another computer. The file now contains what it needs, and Clarity says when opening it if something is missing.
+
+### Work Completed
+- **Songs** were saved as a number, and every library counts from 1, so another computer showed whichever song had that number. The file now has a copy of each song. The library's version is only used if it is the same song.
+- Songs missing from the library can be added when opening. Without that they are shown from the file.
+- **Scripture** ignored its saved translation and used the one chosen last. That also affected two translations in one service. The verses are now saved too.
+- **Videos** were saved as a path. They are now recognized by content in the media library, or found next to the file or in a subfolder.
+- Missing videos, translations and songs are listed when opening, before anything is on screen.
+- A song deleted from the library stays in the services that use it.
+
+### Technical Decisions
+- **Songs have a `uid`** in addition to the number. Existing libraries get them at the first start, and are saved then.
+- **A song with the same title but other lyrics is not used**: what was prepared is shown. Its use is still counted for the library's version, for the CCLI report.
+- **Videos aren't embedded.** A single one can have hundreds of megabytes.
+
+### Testing
+- New `SavedServiceTest`: saves on one simulated computer and opens on another with the same folder names but other content. 15 of its first 23 tests failed before the change.
+- Full suite on Linux.
+
+### Issues/Blockers
+- **Files saved by older versions** can't be checked: on another computer they can still show a wrong song. Open and save them once on the computer where they were made.
+- Files saved with the wrong translation on screen now show the one that was chosen when inserting.
+- Scripture text is now in the file, also of licensed translations, as was already the case for ESV and API.Bible.
+- Fonts aren't in the file. Not tested on Windows or Mac.
+
+### Next Steps
+- CCLI overcounts, undo memory, first-use problems.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Preparing Without Going Live
+
+### Summary
+Selecting a slide and showing it used to be the same thing, so adding a song, looking ahead or undoing something changed the screen in the middle of a service. Now only a deliberate action does. Design: `docs/superpowers/specs/2026-12-30-prepare-without-going-live-design.md`.
+
+### Work Completed
+- **Goes live**: clicking a slide, the slide keys, the phone remote, auto-advance. Nothing else.
+- **Leaves the screen alone**: clicking the playlist, right-clicking, adding, moving, deleting or restyling other slides, undo, redo. None of these end a blackout any more, either.
+- The live slide and its item have a red LIVE marker. "Back to live" appears while looking at another item.
+- New items go after the item being viewed. "Add Slide" used to add at the end.
+- Deleting the live slide turns the screen black, after a warning. Next shows the slide that took its place.
+- Escape is a blackout that shows on the button. Page Up/Down work while a dialog is open.
+- Song usage (CCLI) is only recorded for songs that went live.
+- The "+" button above the grid was blank; it has an icon now.
+
+### Technical Decisions
+- **Bookmarks instead of index arithmetic** (`SlideBookmark`). Each command used to adjust the live slide's number itself, and some got it wrong. Now the slide is found again by comparing the item's slides before and after.
+- **One refresh after any change** (`refreshLive()`) replaces about 30 calls that sent the current slide. It compares with what the audience sees and usually sends nothing.
+- **An inherited background stays as it was** when an earlier slide is restyled, until the live slide is shown again.
+- If the live song is deleted from the library, its slide stays on screen; there would only be an error message to show.
+
+### Testing
+- New `PrepareTest`: 19 preparing actions, each with a slide live and in a blackout, and every message the output receives. All but one failed before the change.
+- Real app on Linux with a second screen. This found two bugs that the tests had missed: the first item was selected after opening a file, and the LIVE marker was out of sight for long song names. Both have tests now.
+
+### Issues/Blockers
+- **Release notes**: clicking a song in the playlist no longer shows its title slide. Click the slide.
+- Not tested on Windows or Mac, or with a real clicker. New texts are not translated.
+- System file dialogs take all keys, so a clicker doesn't work while one is open.
+- After undoing the deletion of the live slide, the screen stays black, and Next shows the following slide rather than the restored one.
+
+### Next Steps
+- Saved services: songs by local ID, scripture translation, video paths.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Phone Remote Requires a PIN
+
+### Summary
+The phone remote ran by default without a PIN, so anyone on the church Wi-Fi could change slides. It now requires a random PIN unless that is turned off, and scanning the QR code enters it.
+
+### Work Completed
+- **PIN by default**: each installation makes up its own 6-digit PIN. Existing installations get one too, unless the PIN was turned on and off again before.
+- **Empty PIN**: a PIN that was too short was discarded without a word. With none stored, the server then accepted an empty one. Settings now refuses short PINs, and the server never accepts an empty one.
+- **QR code** contains the PIN; the window also shows it for people who type the address.
+- **Phones remember the PIN**. They reconnect whenever the screen turns on, and used to ask again each time.
+- **Changing the PIN** makes all connected phones log in again, including those that connected while none was required.
+- Settings shows the PIN in readable form, and warns when it is turned off.
+
+### Technical Decisions
+- **The remote stays on by default.** With a PIN it is safe enough, and turning it off would break it for churches that use it.
+- **The PIN is after the `#` in the address**, which browsers don't send over the network. The page removes it from the address bar.
+
+### Testing
+- New `RemoteSecurityTest` uses the real server over a WebSocket.
+- By hand on Linux: scanned the code of the real app and used Chromium as the phone (scan, reload, reconnect, wrong PIN, outdated code).
+
+### Issues/Blockers
+- Not tested on Windows or a real phone. New texts are not translated.
+- The connection is not encrypted, so someone able to record the Wi-Fi traffic could read the PIN. Phones show warnings for local HTTPS servers, so there is no simple fix.
+- After updating, phones that were already in use ask for the PIN once. Mention this in the release notes.
+
+### Next Steps
+- Prepare slides without going live (needs a design first).
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Edits of Song and Scripture Slides Are Kept
+
+### Summary
+Editing a song or scripture slide discarded everything except its look, without a word, and deleting one slide removed the whole song. Edits are now kept in the presentation, and deleting removes only what the question names.
+
+### Work Completed
+- **Editing**: text, notes, transition, auto-advance and "use own background" are stored in the presentation and survive saving, reopening and undo. "Set Auto-Advance" on a song slide works too. The library song is not changed.
+- **Inherited backgrounds**: adding a note no longer gives the slide its own background.
+- **Edits stay with their slide** when sections are moved, duplicated or deleted, and when the song changes in the library. Per-slide styles do too; they used to jump to another slide.
+- **Red letters**: opening a passage and pressing OK would have turned it plain. The editor now keeps the markup while the text is unchanged.
+- **Deleting**: removes the verse or chorus, or the title slide. The question names what will go. Scripture still goes as a whole, and the question says so.
+- **Copyright slide**: editing or deleting it did nothing. It now explains where the slide comes from.
+
+### Technical Decisions
+- **Edits belong to the presentation, not the library**, like the section order. A change for one Sunday shouldn't alter the song everywhere.
+- **Edits are matched by a hash of the original text**, because slide numbers shift. Wrong lyrics on screen are worse than a lost edit.
+- **A later correction in the library wins** over text edited here. Notes and timing are kept.
+- Changing words in a red-letter verse makes that slide plain; the editor can't edit the markup.
+
+### Testing
+- New `SlideEditTest` drives the real control window and editor. All but the custom-slide regression check failed before the change.
+
+### Issues/Blockers
+- Not tested on Windows. The new messages are not translated.
+- Older versions of Clarity ignore the stored edits, and drop them if they save the file.
+
+### Next Steps
+- Phone remote: on by default without a PIN.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Clearing the Screen Works Every Time
+
+### Summary
+White screen, clear text and clear background were lost when pressed during a fade, and the screen could differ from the preview when switching between them. The screen now always matches what the control window shows.
+
+### Work Completed
+- **During a fade**: an instant change was applied to the outgoing slide, which was then hidden, so the old content stayed up. The fade is now finished first (`OutputDisplayContent.qml`). The same bug swallowed slides set to "cut". Pressing White Screen during a fade could also leave the output stuck between two slides.
+- **Switching directly between them**: clear text followed by clear background left both cleared on screen, while the preview showed the text. Leaving a blackout this way kept the screen black and the confidence monitor blank.
+- **Preview**: clear text still showed red-letter scripture and template text.
+- Clear text now also hides the box and band behind the text.
+- **Mac build (`mac-build.yml`, new)**: builds and tests on a Mac on every push. Its results have not been reviewed yet.
+
+### Technical Decisions
+- **`liveSlide()` decides what is on screen**, for the output, NDI, preview and restarted displays. Before, the output and the preview each had their own idea of "cleared". The `clearText` and `clearBackground` messages are gone.
+- The cost is that a slide with a background image is sent again when its text is cleared, the same as when navigating to it.
+
+### Testing
+- New `ScreenOverrideTest` runs the real control window with the real output rendering and compares the drawn pixels, for each action during a fade and every switch between two of them. It failed before the fix. It uses software rendering, so blur and soft shadows are not covered.
+
+### Issues/Blockers
+- Not tested on Windows.
+- Inserting an item still cancels a blackout; that belongs to the prepare/live split.
+
+### Next Steps
+- Song edits that are silently discarded.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Sleep Prevention
+
+### Summary
+Windows and macOS no longer turn off the projector or put the computer to sleep while the output is showing, for example during a long sermon when nobody touches the keyboard.
+
+### Work Completed
+- `SleepBlocker` (new) asks the system to stay awake: `SetThreadExecutionState` on Windows, an IOKit power assertion on macOS (links the IOKit and CoreFoundation frameworks). The output display activates it while its window is visible, and releases it when the output is hidden, closed or loses its screen.
+
+### Technical Decisions
+- **Exception to "no Windows-specific APIs"**: approved by the project owner for Windows, then macOS, since Qt offers no equivalent. The calls are confined to `SleepBlocker.cpp`. Linux is not covered; churches are expected to use Windows or a Mac.
+- **In the output process, not the control app**: the projector stays on if the control app crashes, and the system drops the request by itself if the output crashes.
+
+### Testing
+- `DisplayWindowTest` checks when staying awake is requested.
+- The Windows code was compiled with MinGW, but not run.
+- The macOS code was cross-compiled for Apple silicon and Intel against stand-ins for Apple's headers, with signatures checked against a published binding. It has not been built with Xcode, linked or run.
+
+### Issues/Blockers
+- Needs a check on Windows: with the output showing, `powercfg /requests` (as administrator) should list Clarity under DISPLAY and SYSTEM, and stop listing it once the output is hidden.
+- Needs a check on a Mac: `pmset -g assertions` should list "Clarity is showing slides" while the output is showing.
+- There is no macOS packaging or CI build in the repository yet.
+- Closing the lid or choosing Sleep still puts the computer to sleep. A classic Windows screen saver, if enabled, may still start.
+- NDI output and the confidence monitor don't keep the computer awake on their own.
+
+### Next Steps
+- Run the Windows and Mac checks above.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Display Failure Handling
+
+### Summary
+Made Clarity cope with display failures during a service: a crashed output is restarted, an unplugged projector no longer puts the slides over the operator's controls, and a dying display can no longer crash the control app.
+
+### Work Completed
+
+**Control app crash (`IpcServer`)**
+- Sending to a display that had just died removed it from the client list while the list was being looped over. Reproduced as a segmentation fault. Closing the app with a display connected could hit the same problem.
+
+- A second, older crash turned up while testing: closing the control window could crash in `MediaDrawer`'s destructor, which used the already deleted thumbnail generator.
+
+**Restarting crashed displays (`ProcessManager`, `ControlWindow`)**
+- Displays now send `closing` before a normal exit. One that vanishes without it is restarted, if it was showing. After 3 restarts within a minute Clarity gives up and says so.
+- A restarted display gets the current state, including blackout, white screen and cleared text/background.
+- Connecting any display used to re-send the slide to all of them and cancel a blackout. Now only the new display is updated.
+- A display that doesn't connect within 15 s of launch is reported. Pressing the shortcut twice no longer starts two.
+- Problems appear in a red bar at the top of the control window. It doesn't block the shortcuts.
+
+**Screens (`DisplayWindow`, new)**
+- The default is now Automatic: a screen other than the primary one. It used to be the first screen, usually the operator's own.
+- If the display's screen is missing or gets unplugged, the window hides, the operator is told, and it returns with the screen.
+- Changing the screen in Settings moves a running display.
+- Settings lists a saved screen that isn't connected instead of silently replacing it on OK.
+
+### Technical Decisions
+- **Hide instead of falling back to the primary screen**: the operator needs the controls most when the projector has just gone. The one exception is Automatic with a single screen from the start, so Clarity can be tried on a laptop.
+- **`--wait-for-own-screen`**: unplugging a projector can itself crash the output. The replacement has to be told there was a projector, or it would settle for the operator's screen.
+- **A hidden display is not restarted**: it would appear uninvited; the shortcut launches one when wanted.
+- **Window commands moved from QML to `DisplayWindow`**: visibility depends on both the operator's wish and the screen's presence, so one place decides.
+
+### Testing
+- New `DisplayFailureTest` (runs itself as a fake display that crashes on command) and `DisplayWindowTest` (simulates screens being unplugged; needs Qt's private QtGui headers and is skipped with a CMake warning without them).
+- The built app was run on two virtual screens: the output opened on the second one, was killed with `kill -9`, and came back there with the slide. The missing-screen alert was checked too.
+
+### Issues/Blockers
+- Not tested on Windows or with a real projector.
+- Existing users who never chose a screen get Automatic after updating. "Screen 1" was never stored when picked, because it equalled the default, so they are switched as well.
+- Screens are remembered by number. If Windows renumbers them, a chosen screen can point at the wrong one; Automatic is not affected.
+- With only two screens, an automatic confidence monitor still opens on the operator's screen, as before.
+- A display that freezes but stays connected is not detected.
+- Nothing stops the computer from sleeping yet (added in the entry above).
+- New messages are not translated yet (es, de, fr).
+
+### Next Steps
+- Test unplugging a projector on Windows.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
+## 2026-12-30 - Data-Loss Fixes and Crash Recovery
+
+### Summary
+Fixed the ways Clarity could destroy a user's data: a damaged library file was overwritten with an empty one, imported Bibles were deleted by every update, and unsaved work was lost in a crash. Added the project's first automated tests.
+
+### Work Completed
+
+**Library files (`JsonLibraryFile`, new)**
+- Songs, slide groups, custom themes and the media index all treated "can't read the file" as "the library is empty", and the next save replaced the file. For songs and slide groups, closing the app was enough. Reproduced with a 30-song library and one damaged spot.
+- All four now share one class. A damaged file is renamed to `<name>.damaged-<timestamp>` and never overwritten. A file that can't be opened (locked, no permission) stays put, and saving that library is disabled for the session.
+- Either case is reported in a message box at startup, with the file's location.
+
+**Bible database**
+- The database in use is now `<AppData>/data/bible.db`, copied on first run from whichever database was used before, so earlier imports carry over.
+- `installer/clarity.iss` no longer replaces an existing `bible.db`. This matters for the first update from an older version, where the installer runs before the app can make its copy.
+- If the personal copy can't be opened, the installed one is used and the user is told.
+
+**Crash recovery (`RecoveryStore`, new)**
+- Unsaved changes are written to `<AppData>/recovery/` within 5 seconds. After a crash, the next launch offers Restore / Not Now / Delete.
+
+**Save As**
+- A failed Save As no longer redirects later saves to the location that failed.
+- Asks before replacing a file when `.cly` was added to the typed name; the file dialog can't check that case.
+
+**Tests (`tests/`, new)**
+- `LibrarySafetyTest` and `ControlWindowDataSafetyTest`, run through CTest.
+
+### Technical Decisions
+- **Recovery copy instead of autosaving the .cly**: autosaving over the real file would commit edits the user may be about to discard.
+- **Lock file per running instance**: a second Clarity must not offer the first one's open work as "lost". `QLockFile` detects a dead owner.
+- **Fixed 5 s delay, not restarted by each edit**: otherwise continuous editing would never be backed up. The write happens on the control UI thread; the output runs in its own process and is unaffected.
+- **Rename rather than copy a damaged file**: can't half-finish, and the same damage isn't reported on every launch.
+
+### Testing
+- The regression tests were checked against the code without the fixes, or with a fix removed, to confirm they fail. The crash tests start a second process and kill it.
+- The built app was run under Xvfb with a damaged `songs.json` and an abandoned recovery file.
+- Built with Qt 6.9 on Linux, using a temporary local patch: `SlideFilterProxyModel.cpp` calls `endFilterChange()`, which needs Qt 6.10, although README and CLAUDE.md say 6.5+.
+
+### Issues/Blockers
+- Not tested on Windows. The `clarity.iss` change has not been compiled or run; test an update over an older version with an imported Bible before releasing.
+- A damaged library starts empty; repairing the preserved file is manual.
+- Because the personal `bible.db` is only created once, future changes to the stock database won't reach existing users without a migration step. The stock file has not changed since before the first release.
+- New messages are not translated yet (es, de, fr).
+- The tests don't run in CI yet.
+
+### Next Steps
+- Verify the installer update path on Windows.
+- Run the tests in CI.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-07-08 - UI Modernization Pass
 
 ### Summary

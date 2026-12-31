@@ -333,13 +333,11 @@ bool PresentationModel::dropMimeData(const QMimeData* data, Qt::DropAction actio
 
         m_resetting = true;
         beginResetModel();
-        m_presentation->removeItem(itemIndex);
-        auto* groupItem = new SlideGroupItem(name, slides);
-        m_presentation->insertItem(itemIndex, groupItem);
+        m_presentation->replaceItem(itemIndex, new SlideGroupItem(name, slides));
         endResetModel();
         m_resetting = false;
 
-        setCurrentSlideIndex(targetRow);
+        m_presentation->viewSlide(targetRow);
         emit presentationModified();
         return true;
     }
@@ -348,7 +346,7 @@ bool PresentationModel::dropMimeData(const QMimeData* data, Qt::DropAction actio
 
     // SlideGroupItem — use moveSlide which handles within-group moves properly
     moveSlide(sourceRow, targetRow);
-    setCurrentSlideIndex(targetRow);
+    m_presentation->viewSlide(targetRow);
 
     return true;
 }
@@ -572,6 +570,7 @@ void PresentationModel::notifyGroupItemChanged()
     m_presentation->invalidateFlatIndex();
     beginResetModel();
     endResetModel();
+    emit presentationModified();
 }
 
 // Private slots

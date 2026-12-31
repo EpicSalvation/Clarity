@@ -31,8 +31,8 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# Find Qt6 packages
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Quick Network Sql Multimedia WebSockets LinguistTools OpenGL Svg)
+# Find Qt6 packages. 6.10 is needed for QSortFilterProxyModel::endFilterChange().
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Quick Network Sql Multimedia WebSockets LinguistTools OpenGL Svg)
 
 # Generate Version.h from template — single source of truth for version info.
 # The template lives in src/Core/Version.h.in; the generated header goes into
@@ -47,6 +47,8 @@ configure_file(
 add_library(ClarityCore STATIC
     src/Core/Slide.h
     src/Core/Slide.cpp
+    src/Core/PictureJson.h
+    src/Core/PictureJson.cpp
     src/Core/Presentation.h
     src/Core/Presentation.cpp
     src/Core/PresentationItem.h
@@ -75,8 +77,18 @@ add_library(ClarityCore STATIC
     src/Core/UpdateChecker.cpp
     src/Core/BibleDatabase.h
     src/Core/BibleDatabase.cpp
+    src/Core/JsonLibraryFile.h
+    src/Core/JsonLibraryFile.cpp
+    src/Core/RecoveryStore.h
+    src/Core/RecoveryStore.cpp
+    src/Core/DisplayWindow.h
+    src/Core/DisplayWindow.cpp
+    src/Core/SleepBlocker.h
+    src/Core/SleepBlocker.cpp
     src/Core/Song.h
     src/Core/Song.cpp
+    src/Core/SongUsageTracker.h
+    src/Core/SongUsageTracker.cpp
     src/Core/SongLibrary.h
     src/Core/SongLibrary.cpp
     src/Core/Theme.h
@@ -87,8 +99,12 @@ add_library(ClarityCore STATIC
     src/Core/WheelEventFilter.cpp
     src/Core/SlidePreviewRenderer.h
     src/Core/SlidePreviewRenderer.cpp
+    src/Core/LogFile.h
+    src/Core/LogFile.cpp
     src/Core/MediaLibrary.h
     src/Core/MediaLibrary.cpp
+    src/Core/SavedVideos.h
+    src/Core/SavedVideos.cpp
     src/Core/VideoThumbnailGenerator.h
     src/Core/VideoThumbnailGenerator.cpp
     src/Core/RemoteServer.h
@@ -101,6 +117,8 @@ add_library(ClarityCore STATIC
     src/Core/AutoAdvanceTimer.cpp
     src/Core/SlideGroupLibrary.h
     src/Core/SlideGroupLibrary.cpp
+    src/Core/SlideBookmark.h
+    src/Core/SlideBookmark.cpp
     src/Core/UndoManager.h
     src/Core/UndoManager.cpp
     src/Core/EsvApiClient.h
@@ -124,19 +142,21 @@ target_link_libraries(ClarityCore
         Qt6::WebSockets
 )
 
+# Apple's power management API, used by SleepBlocker
+if(APPLE)
+    target_link_libraries(ClarityCore PRIVATE "-framework IOKit" "-framework CoreFoundation")
+endif()
+
 target_include_directories(ClarityCore
     PUBLIC
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_BINARY_DIR}/generated
 )
 
-# Main executable
-add_executable(Clarity
-    src/Main.cpp
-
-    # Control app files
-    src/Control/ControlMain.h
-    src/Control/ControlMain.cpp
+# Control app sources, listed once because both the app and the data-safety
+# tests (tests/) compile them. They stay direct sources of the Clarity target,
+# rather than a library, so qt_add_translations() keeps finding their strings.
+set(CLARITY_CONTROL_SOURCES
     src/Control/ControlWindow.h
     src/Control/ControlWindow.cpp
     src/Control/ProcessManager.h
@@ -165,6 +185,10 @@ add_executable(Clarity
     src/Control/ThemeEditorDialog.cpp
     src/Control/ThemeSelectorDialog.h
     src/Control/ThemeSelectorDialog.cpp
+    src/Control/PlaylistDelegate.h
+    src/Control/PlaylistDelegate.cpp
+    src/Control/SingleInstance.h
+    src/Control/SingleInstance.cpp
     src/Control/SlideGridDelegate.h
     src/Control/SlideGridDelegate.cpp
     src/Control/SlideGridView.h
@@ -193,6 +217,16 @@ add_executable(Clarity
     src/Control/AppStyle.cpp
     src/Control/TourOverlay.h
     src/Control/TourOverlay.cpp
+)
+
+# Main executable
+add_executable(Clarity
+    src/Main.cpp
+
+    # Control app files
+    src/Control/ControlMain.h
+    src/Control/ControlMain.cpp
+    ${CLARITY_CONTROL_SOURCES}
 
     # Output display files
     src/Output/OutputMain.h
@@ -308,3 +342,10 @@ install(FILES "${BIBLE_DB_SOURCE}"
 install(FILES "${SONGS_SOURCE}"
     DESTINATION bin/config/Clarity
 )
+
+# Automated tests. Run with: ctest --test-dir build --output-on-failure
+option(CLARITY_BUILD_TESTS "Build the automated tests" ON)
+if(CLARITY_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

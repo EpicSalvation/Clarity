@@ -5,6 +5,8 @@
 
 #include "Slide.h"
 #include "PresentationItem.h"
+#include "SlideBookmark.h"
+#include "UndoManager.h"
 #include <QObject>
 #include <QList>
 #include <QString>
@@ -104,6 +106,9 @@ public:
      */
     void moveItem(int from, int to);
 
+    /// Swap an item for another version of itself. It counts as the same item.
+    void replaceItem(int index, PresentationItem* item);
+
     /**
      * @brief Remove all items
      */
@@ -171,24 +176,20 @@ public:
     /**
      * @brief Get the current flat slide index
      */
-    int currentSlideIndex() const { return m_currentSlideIndex; }
+    int currentSlideIndex() const;
+
+    /**
+     * @brief True if the live slide was deleted and no other has been chosen.
+     *
+     * currentSlideIndex() is then the slide that took its place, which must not
+     * be shown before the operator asks for it. "Next" goes to that one.
+     */
+    bool currentSlideRemoved() const;
 
     /**
      * @brief Set the current flat slide index
      */
     void setCurrentSlideIndex(int index);
-
-    /**
-     * @brief Move to the next slide
-     * @return true if moved, false if already at end
-     */
-    bool nextSlide();
-
-    /**
-     * @brief Move to the previous slide
-     * @return true if moved, false if already at beginning
-     */
-    bool prevSlide();
 
     /**
      * @brief Go to a specific slide
@@ -200,6 +201,23 @@ public:
      * @brief Get the current slide
      */
     Slide currentSlide() const;
+
+    // === What the operator is looking at ===
+    // Independent of the current slide, which is the live one. These follow
+    // their slide or item through changes, too. Not saved.
+
+    void viewSlide(int flatIndex);
+    void viewItem(int itemIndex);       ///< Its first slide
+    int viewedSlideIndex() const;       ///< -1 if there is none
+    int viewedItemIndex() const;        ///< -1 if there is none, or for the copyright slide
+
+    /**
+     * @brief Stay on the live and viewed slides of @p previous.
+     *
+     * For undo and redo, which replace the whole presentation. What is live is
+     * the operator's decision, not part of the document that is being undone.
+     */
+    void followSlidesOf(const Presentation& previous);
 
     // === Current item info (for confidence monitor) ===
 
@@ -288,6 +306,10 @@ public:
      */
     QJsonObject toJson() const;
 
+    /// For undo: toJson(), but with shared pictures. Restore it with
+    /// fromJson() while a PictureJson::Sharing of its pictures exists.
+    PresentationSnapshot snapshot() const;
+
     /**
      * @brief Deserialize from JSON (v1.0 or v2.0 format)
      * @param json JSON object
@@ -365,9 +387,19 @@ private:
      */
     void connectItemSignals(PresentationItem* item);
 
+    // Bookmarks (all of them expect a valid flat index, except the first)
+    void updateBookmarks() const;
+    SlideBookmark bookmarkAt(int flatIndex) const;
+    int flatIndexOf(const SlideBookmark& bookmark) const;
+    void slidesRemoved(int firstFlatIndex, bool currentAffected, bool viewedAffected);
+
     QString m_title;
     QList<PresentationItem*> m_items;
-    int m_currentSlideIndex;
+
+    // Mutable: like the flat index, these are brought up to date when needed
+    mutable SlideBookmark m_current;            ///< The live slide
+    mutable SlideBookmark m_viewed;             ///< What the operator is looking at
+    mutable bool m_currentRemoved = false;      ///< See currentSlideRemoved()
 
     // Cascading backgrounds support
     SettingsManager* m_settingsManager = nullptr;

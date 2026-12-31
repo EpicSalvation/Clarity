@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "Slide.h"
+#include "PictureJson.h"
 #include <QJsonDocument>
 #include <algorithm>
 
@@ -115,7 +116,7 @@ QJsonObject Slide::toJson() const
     // Only include image data if background type is Image
     if (m_backgroundType == Image) {
         json["backgroundImagePath"] = m_backgroundImagePath;
-        json["backgroundImageData"] = QString(m_backgroundImageData.toBase64());
+        json["backgroundImageData"] = PictureJson::write(m_backgroundImageData);
     }
 
     // Include gradient data if background type is Gradient
@@ -254,9 +255,7 @@ Slide Slide::fromJson(const QJsonObject& json)
         slide.m_backgroundType = Image;
         slide.m_backgroundImagePath = json["backgroundImagePath"].toString();
 
-        // Decode base64 image data
-        QString base64Data = json["backgroundImageData"].toString();
-        slide.m_backgroundImageData = QByteArray::fromBase64(base64Data.toUtf8());
+        slide.m_backgroundImageData = PictureJson::read(json["backgroundImageData"].toString());
     } else if (bgTypeString == "gradient") {
         slide.m_backgroundType = Gradient;
 

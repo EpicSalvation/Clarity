@@ -2,12 +2,11 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SongLibrary.h"
-#include <QFile>
-#include <QSaveFile>
-#include <QDir>
 #include <QJsonDocument>
+#include <QUuid>
 #include <QJsonArray>
 #include <QStandardPaths>
+#include <QFile>
 #include <QFileInfo>
 #include <algorithm>
 #include <QDebug>
@@ -16,19 +15,12 @@ namespace Clarity {
 
 SongLibrary::SongLibrary(QObject* parent)
     : QObject(parent)
+    , m_storage(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                    + "/Clarity/songs.json",
+                "songs")
     , m_nextId(1)
 {
-    // Set library path in config directory
-    QString configDir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-    QDir dir(configDir);
-
-    // Create Clarity subdirectory if needed
-    if (!dir.exists("Clarity")) {
-        dir.mkdir("Clarity");
-    }
-
-    m_libraryPath = configDir + "/Clarity/songs.json";
-    qDebug() << "Song library path:" << m_libraryPath;
+    qDebug() << "Song library path:" << m_storage.path();
 }
 
 SongLibrary::~SongLibrary()
@@ -39,30 +31,13 @@ SongLibrary::~SongLibrary()
 
 bool SongLibrary::loadLibrary()
 {
-    QFile file(m_libraryPath);
-
-    if (!file.exists()) {
-        qDebug() << "Song library file doesn't exist yet, starting with empty library";
+    QJsonObject root;
+    if (!m_storage.load(root))
+        return false;
+    // No file yet: a new, empty library
+    if (root.isEmpty())
         return true;
-    }
 
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "Failed to open song library:" << file.errorString();
-        return false;
-    }
-
-    QByteArray data = file.readAll();
-    file.close();
-
-    QJsonParseError error;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &error);
-
-    if (error.error != QJsonParseError::NoError) {
-        qWarning() << "Failed to parse song library JSON:" << error.errorString();
-        return false;
-    }
-
-    QJsonObject root = doc.object();
     QString version = root["version"].toString();
 
     if (version != "1.0") {
@@ -73,9 +48,16 @@ bool SongLibrary::loadLibrary()
     m_nextId = root["nextId"].toInt(1);
 
     m_songs.clear();
+    bool newUids = false;
     QJsonArray songsArray = root["songs"].toArray();
     for (const QJsonValue& value : songsArray) {
         Song song = Song::fromJson(value.toObject());
+        // Libraries of older versions have none, and copying the library file
+        // by hand can produce duplicates
+        if (song.uid().isEmpty() || hasUid(song.uid())) {
+            song.setUid(QUuid::createUuid().toString(QUuid::WithoutBraces));
+            newUids = true;
+        }
         m_songs.append(song);
 
         // Ensure nextId is higher than any existing ID
@@ -85,6 +67,9 @@ bool SongLibrary::loadLibrary()
     }
 
     qDebug() << "Loaded" << m_songs.count() << "songs from library";
+    // Now, not at the next edit: presentations saved from here on refer to them
+    if (newUids)
+        saveLibrary();
     emit libraryLoaded();
     return true;
 }
@@ -101,22 +86,8 @@ bool SongLibrary::saveLibrary()
     }
     root["songs"] = songsArray;
 
-    QJsonDocument doc(root);
-
-    // Atomic write: never truncate the existing library until the new
-    // contents are fully on disk.
-    QSaveFile file(m_libraryPath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qWarning() << "Failed to save song library:" << file.errorString();
+    if (!m_storage.save(root))
         return false;
-    }
-
-    qint64 written = file.write(doc.toJson(QJsonDocument::Indented));
-
-    if (written == -1 || !file.commit()) {
-        qWarning() << "Failed to write song library data:" << file.errorString();
-        return false;
-    }
 
     qDebug() << "Saved" << m_songs.count() << "songs to library";
     return true;
@@ -147,6 +118,9 @@ int SongLibrary::addSong(const Song& song)
     Song newSong = song;
     int id = nextId();
     newSong.setId(id);
+    // A song from a presentation file keeps its identity
+    if (newSong.uid().isEmpty() || hasUid(newSong.uid()))
+        newSong.setUid(QUuid::createUuid().toString(QUuid::WithoutBraces));
 
     if (!newSong.addedDate().isValid()) {
         newSong.setAddedDate(QDateTime::currentDateTime());
@@ -165,7 +139,14 @@ bool SongLibrary::updateSong(int id, const Song& song)
     }
 
     Song updated = song;
-    updated.setId(id);  // Preserve ID
+    updated.setId(id);  // Preserve both, whatever the editor made of them
+    updated.setUid(m_songs[index].uid());
+    updated.setModified(updated.hasSameContent(m_songs[index]) ? m_songs[index].modified()
+                                                               : QDateTime::currentDateTimeUtc());
+    // The uses belong to the library. Imported songs have none, and a copy that
+    // was open in the editor may have missed some.
+    updated.setUsageHistory(m_songs[index].usageHistory());
+    updated.setLastUsed(m_songs[index].lastUsed());
     m_songs[index] = updated;
     emit songUpdated(id);
     return true;
@@ -258,8 +239,9 @@ void SongLibrary::recordUsage(int id, const QString& eventName)
     int index = indexOf(id);
     if (index >= 0) {
         SongUsage usage(QDateTime::currentDateTime(), eventName);
+        // Without songUpdated(): the song itself is the same. Presentations
+        // would rebuild its slides and ask to be saved.
         m_songs[index].addUsage(usage);
-        emit songUpdated(id);
         qDebug() << "SongLibrary: Recorded usage for song" << id << "event:" << eventName;
     }
 }
@@ -327,6 +309,71 @@ QList<Song> SongLibrary::findByCcliNumber(const QString& ccliNumber) const
     }
 
     return results;
+}
+
+void SongLibrary::addSamples(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qDebug() << "No sample songs at" << path;
+        return;
+    }
+    const QJsonArray songs = QJsonDocument::fromJson(file.readAll()).object()["songs"].toArray();
+    if (songs.isEmpty())
+        qWarning() << "No songs in the sample library" << path;
+    // Presentations of older versions only have the number of a song. Numbers far
+    // away from theirs make sure that, on a new computer, such a song is
+    // reported as missing and not replaced by a sample.
+    m_nextId = qMax(m_nextId, 1000001);
+    for (const QJsonValue& value : songs) {
+        Song song = Song::fromJson(value.toObject());
+        song.setAddedDate(QDateTime());   // now, not when the sample was written
+        addSong(song);
+    }
+    saveLibrary();
+}
+
+int SongLibrary::findSaved(const Song& copy) const
+{
+    for (const Song& song : m_songs) {
+        if (copy.uid().isEmpty() || song.uid() != copy.uid())
+            continue;
+        // Corrected on the other computer after this library got the song:
+        // showing ours would bring the mistake back
+        const bool copyIsNewer = copy.modified().isValid()
+            && (!song.modified().isValid() || copy.modified() > song.modified());
+        if (!copyIsNewer || song.hasSameContent(copy))
+            return song.id();
+    }
+    for (const Song& song : m_songs) {
+        if (song.hasSameContent(copy))
+            return song.id();
+    }
+    return -1;
+}
+
+int SongLibrary::findSameWork(const Song& song) const
+{
+    const QList<Song> sameNumber = findByCcliNumber(song.ccliNumber());
+    if (!sameNumber.isEmpty())
+        return sameNumber.first().id();
+    for (const Song& other : m_songs) {
+        // Two different numbers are two different songs, even with one title
+        const bool numbersDiffer = !song.ccliNumber().isEmpty() && !other.ccliNumber().isEmpty();
+        if (!numbersDiffer && other.title().compare(song.title(), Qt::CaseInsensitive) == 0
+            && other.author().compare(song.author(), Qt::CaseInsensitive) == 0)
+            return other.id();
+    }
+    return -1;
+}
+
+bool SongLibrary::hasUid(const QString& uid) const
+{
+    for (const Song& song : m_songs) {
+        if (song.uid() == uid)
+            return true;
+    }
+    return false;
 }
 
 int SongLibrary::nextId()

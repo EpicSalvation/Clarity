@@ -147,13 +147,9 @@ MediaDrawer::MediaDrawer(MediaLibrary* library,
     }
 }
 
-MediaDrawer::~MediaDrawer()
-{
-    if (m_thumbnailGen) {
-        disconnect(m_thumbnailGen, &VideoThumbnailGenerator::thumbnailReady,
-                   this, &MediaDrawer::onThumbnailReady);
-    }
-}
+// There is deliberately no destructor. It used to disconnect m_thumbnailGen,
+// which crashed on exit: ControlWindow owns both objects and deletes the
+// generator first. Qt removes a destroyed object's connections by itself.
 
 void MediaDrawer::setupUI()
 {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "Song.h"
+#include <algorithm>
 #include <QJsonArray>
 #include <QXmlStreamReader>
 #include <QRegularExpression>
@@ -179,10 +180,24 @@ QList<Slide> Song::toSlides(const SlideStyle& style, bool includeTitleSlide, boo
     return slides;
 }
 
+bool Song::hasSameContent(const Song& other) const
+{
+    return m_title == other.m_title
+        && std::equal(m_sections.begin(), m_sections.end(),
+                      other.m_sections.begin(), other.m_sections.end(),
+                      [](const SongSection& a, const SongSection& b) {
+                          return a.type == b.type && a.label == b.label && a.text == b.text;
+                      });
+}
+
 QJsonObject Song::toJson() const
 {
     QJsonObject json;
     json["id"] = m_id;
+    if (!m_uid.isEmpty())
+        json["uid"] = m_uid;
+    if (m_modified.isValid())
+        json["modified"] = m_modified.toUTC().toString(Qt::ISODateWithMs);
     json["title"] = m_title;
     json["author"] = m_author;
     json["copyright"] = m_copyright;
@@ -215,6 +230,8 @@ Song Song::fromJson(const QJsonObject& json)
 {
     Song song;
     song.m_id = json["id"].toInt();
+    song.m_uid = json["uid"].toString();
+    song.m_modified = QDateTime::fromString(json["modified"].toString(), Qt::ISODateWithMs);
     song.m_title = json["title"].toString();
     song.m_author = json["author"].toString();
     song.m_copyright = json["copyright"].toString();

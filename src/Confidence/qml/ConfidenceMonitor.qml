@@ -308,22 +308,6 @@ Window {
         }
     }
 
-    // Listen for signals from C++
-    Connections {
-        target: confidenceDisplay
-
-        // Toggle visibility when C key is pressed
-        function onToggleVisibility() {
-            if (root.visible) {
-                root.visible = false
-                console.log("ConfidenceMonitor: Hidden")
-            } else {
-                root.visible = true
-                console.log("ConfidenceMonitor: Shown")
-            }
-        }
-    }
-
     Component.onCompleted: {
         console.log("ConfidenceMonitor QML loaded")
     }

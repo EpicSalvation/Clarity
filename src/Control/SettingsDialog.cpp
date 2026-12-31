@@ -19,6 +19,7 @@
 #include <QDialogButtonBox>
 #include <QScrollArea>
 #include <QScreen>
+#include "Core/DisplayWindow.h"
 #include <QGuiApplication>
 #include <QApplication>
 #include <QColorDialog>
@@ -344,46 +345,53 @@ void SettingsDialog::createGeneralPage()
     m_pageStack->addWidget(scrollArea);
 }
 
+void SettingsDialog::fillScreenComboBox(QComboBox* comboBox, const QString& automaticText)
+{
+    comboBox->addItem(automaticText, DisplayWindow::AUTOMATIC);
+
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    for (int i = 0; i < screens.size(); ++i) {
+        const QScreen* screen = screens[i];
+        QString screenInfo = tr("Screen %1").arg(i + 1);
+        if (!screen->name().isEmpty())
+            screenInfo += QString(" (%1)").arg(screen->name());
+        const QRect geometry = screen->geometry();
+        screenInfo += QString(" - %1x%2").arg(geometry.width()).arg(geometry.height());
+        if (screen == QGuiApplication::primaryScreen())
+            screenInfo += " " + tr("[Primary]");
+        comboBox->addItem(screenInfo, i);
+    }
+}
+
+void SettingsDialog::selectScreen(QComboBox* comboBox, int screenIndex)
+{
+    int position = comboBox->findData(screenIndex);
+    if (position < 0) {
+        // The chosen screen isn't connected right now. Keep it in the list:
+        // selecting another one here would silently replace the user's choice
+        // the next time they press OK, whatever they came to change.
+        comboBox->addItem(tr("Screen %1 (not connected)").arg(screenIndex + 1), screenIndex);
+        position = comboBox->count() - 1;
+    }
+    comboBox->setCurrentIndex(position);
+}
+
 void SettingsDialog::createDisplayPage()
 {
     QWidget* displayPage = new QWidget(this);
     QVBoxLayout* pageLayout = new QVBoxLayout(displayPage);
-
-    // Get available screens (used by both output and confidence)
-    QList<QScreen*> screens = QGuiApplication::screens();
 
     // Output Display Settings group
     QGroupBox* outputGroup = new QGroupBox(tr("Output Display"), displayPage);
     QFormLayout* outputLayout = new QFormLayout(outputGroup);
 
     m_outputScreenComboBox = new QComboBox(outputGroup);
-
-    // Populate with available screens
-    for (int i = 0; i < screens.size(); ++i) {
-        QScreen* screen = screens[i];
-        QString screenInfo = tr("Screen %1").arg(i + 1);
-
-        // Add screen name if available
-        if (!screen->name().isEmpty()) {
-            screenInfo += QString(" (%1)").arg(screen->name());
-        }
-
-        // Add resolution
-        QRect geometry = screen->geometry();
-        screenInfo += QString(" - %1x%2").arg(geometry.width()).arg(geometry.height());
-
-        // Mark primary screen
-        if (screen == QGuiApplication::primaryScreen()) {
-            screenInfo += " " + tr("[Primary]");
-        }
-
-        m_outputScreenComboBox->addItem(screenInfo, i);
-    }
+    fillScreenComboBox(m_outputScreenComboBox, tr("Automatic (a screen other than yours)"));
 
     outputLayout->addRow(tr("Screen:"), m_outputScreenComboBox);
 
     QLabel* outputHelpLabel = new QLabel(
-        tr("Select which screen the output display will appear on when launched."),
+        tr("Select which screen the output display will appear on."),
         outputGroup);
     outputHelpLabel->setWordWrap(true);
     outputHelpLabel->setStyleSheet(AppStyle::helpLabelStyle());
@@ -396,33 +404,12 @@ void SettingsDialog::createDisplayPage()
     QFormLayout* confidenceScreenLayout = new QFormLayout(confidenceScreenGroup);
 
     m_confidenceScreenComboBox = new QComboBox(confidenceScreenGroup);
-
-    // Populate with available screens
-    for (int i = 0; i < screens.size(); ++i) {
-        QScreen* screen = screens[i];
-        QString screenInfo = tr("Screen %1").arg(i + 1);
-
-        // Add screen name if available
-        if (!screen->name().isEmpty()) {
-            screenInfo += QString(" (%1)").arg(screen->name());
-        }
-
-        // Add resolution
-        QRect geometry = screen->geometry();
-        screenInfo += QString(" - %1x%2").arg(geometry.width()).arg(geometry.height());
-
-        // Mark primary screen
-        if (screen == QGuiApplication::primaryScreen()) {
-            screenInfo += " " + tr("[Primary]");
-        }
-
-        m_confidenceScreenComboBox->addItem(screenInfo, i);
-    }
+    fillScreenComboBox(m_confidenceScreenComboBox, tr("Automatic (a screen not used by the output)"));
 
     confidenceScreenLayout->addRow(tr("Screen:"), m_confidenceScreenComboBox);
 
     QLabel* confidenceHelpLabel = new QLabel(
-        tr("Select which screen the confidence monitor will appear on when launched."),
+        tr("Select which screen the confidence monitor will appear on."),
         confidenceScreenGroup);
     confidenceHelpLabel->setWordWrap(true);
     confidenceHelpLabel->setStyleSheet(AppStyle::helpLabelStyle());
@@ -544,7 +531,9 @@ void SettingsDialog::createRemoteControlPage()
     m_remoteControlPinEdit = new QLineEdit(pinGroup);
     m_remoteControlPinEdit->setPlaceholderText(tr("4-8 digits"));
     m_remoteControlPinEdit->setMaxLength(8);
-    m_remoteControlPinEdit->setEchoMode(QLineEdit::Password);
+    m_remoteControlPinEdit->setObjectName("remotePinEdit");
+    // Readable on purpose: the operator has to tell it to the people who use
+    // the remote, and a random PIN that can't be seen would be useless
     // Only allow digits
     m_remoteControlPinEdit->setValidator(new QRegularExpressionValidator(
         QRegularExpression("^[0-9]{0,8}$"), m_remoteControlPinEdit));
@@ -554,10 +543,18 @@ void SettingsDialog::createRemoteControlPage()
     connect(m_remoteControlPinEnabledCheckBox, &QCheckBox::toggled,
             m_remoteControlPinEdit, &QLineEdit::setEnabled);
 
+    QLabel* noPinLabel = new QLabel(
+        tr("Without a PIN, anyone on the same network can change your slides."), pinGroup);
+    noPinLabel->setWordWrap(true);
+    noPinLabel->setVisible(!m_remoteControlPinEnabledCheckBox->isChecked());
+    connect(m_remoteControlPinEnabledCheckBox, &QCheckBox::toggled,
+            noPinLabel, &QLabel::setHidden);
+    pinLayout->addRow(noPinLabel);
+
     QLabel* pinHelpLabel = new QLabel(
         tr("When PIN is enabled, users must enter the correct PIN before they can "
-           "control the presentation. This prevents unauthorized access from other "
-           "devices on the network."),
+           "control the presentation. Scanning the QR code (click the address in the "
+           "status bar) enters it automatically, and phones remember it."),
         pinGroup);
     pinHelpLabel->setWordWrap(true);
     pinHelpLabel->setStyleSheet(AppStyle::helpLabelStyle());
@@ -934,46 +931,10 @@ void SettingsDialog::loadSettings()
     }
 
     // Load output screen index
-    int outputScreenIndex = m_settingsManager->outputScreenIndex();
-
-    // Find the combo box item with this index
-    bool outputFound = false;
-    for (int i = 0; i < m_outputScreenComboBox->count(); ++i) {
-        if (m_outputScreenComboBox->itemData(i).toInt() == outputScreenIndex) {
-            m_outputScreenComboBox->setCurrentIndex(i);
-            outputFound = true;
-            break;
-        }
-    }
-
-    // If the saved screen index is not found (e.g., screen was disconnected),
-    // default to the first available screen
-    if (!outputFound && m_outputScreenComboBox->count() > 0) {
-        m_outputScreenComboBox->setCurrentIndex(0);
-        qDebug() << "SettingsDialog: Saved output screen" << outputScreenIndex
-                 << "not found, defaulting to first screen";
-    }
+    selectScreen(m_outputScreenComboBox, m_settingsManager->outputScreenIndex());
 
     // Load confidence screen index
-    int confidenceScreenIndex = m_settingsManager->confidenceScreenIndex();
-
-    // Find the combo box item with this index
-    bool confidenceFound = false;
-    for (int i = 0; i < m_confidenceScreenComboBox->count(); ++i) {
-        if (m_confidenceScreenComboBox->itemData(i).toInt() == confidenceScreenIndex) {
-            m_confidenceScreenComboBox->setCurrentIndex(i);
-            confidenceFound = true;
-            break;
-        }
-    }
-
-    // If the saved screen index is not found (e.g., screen was disconnected),
-    // default to the first available screen
-    if (!confidenceFound && m_confidenceScreenComboBox->count() > 0) {
-        m_confidenceScreenComboBox->setCurrentIndex(0);
-        qDebug() << "SettingsDialog: Saved confidence screen" << confidenceScreenIndex
-                 << "not found, defaulting to first screen";
-    }
+    selectScreen(m_confidenceScreenComboBox, m_settingsManager->confidenceScreenIndex());
 
     // Load confidence monitor display settings
     QString fontFamily = m_settingsManager->confidenceFontFamily();
@@ -1160,6 +1121,17 @@ void SettingsDialog::saveSettings()
 
 void SettingsDialog::onOkClicked()
 {
+    // SettingsManager rejects such a PIN. Say so here, or the operator would
+    // believe that the new PIN is in use.
+    const int pinLength = m_remoteControlPinEdit->text().length();
+    if (m_remoteControlPinEnabledCheckBox->isChecked() && pinLength < 4) {
+        m_categoryList->setCurrentRow(m_categoryList->count() - 1);   // Remote Control is the last page
+        QMessageBox::warning(this, tr("Remote Control"),
+                             tr("The PIN for the remote control must have 4 to 8 digits."));
+        m_remoteControlPinEdit->setFocus();
+        return;
+    }
+
     saveSettings();
     accept();
 }

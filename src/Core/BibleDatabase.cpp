@@ -6,7 +6,10 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QRegularExpression>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QDebug>
 
 namespace Clarity {
@@ -181,6 +184,42 @@ bool BibleDatabase::initialize(const QString& dbPath)
     return true;
 }
 
+bool BibleDatabase::copyDatabaseFile(const QString& source, const QString& destination)
+{
+    QFile in(source);
+    if (!in.open(QIODevice::ReadOnly)) {
+        qWarning() << "Cannot read Bible database:" << source << in.errorString();
+        return false;
+    }
+    if (!QDir().mkpath(QFileInfo(destination).path())) {
+        qWarning() << "Cannot create folder for Bible database:" << destination;
+        return false;
+    }
+
+    // Not QFile::copy(), for two reasons: an interrupted copy would leave half
+    // a database that looks like the real one from then on (QSaveFile only puts
+    // the file in place once complete), and it would copy a read-only flag
+    // from the program folder, making imports fail.
+    QSaveFile out(destination);
+    if (!out.open(QIODevice::WriteOnly)) {
+        qWarning() << "Cannot create Bible database:" << destination << out.errorString();
+        return false;
+    }
+    // In pieces, because a database with many translations can be large
+    while (!in.atEnd()) {
+        const QByteArray chunk = in.read(1024 * 1024);
+        if (in.error() != QFileDevice::NoError || out.write(chunk) != chunk.size()) {
+            qWarning() << "Failed to copy Bible database:" << in.errorString() << out.errorString();
+            return false;   // QSaveFile discards the partial copy
+        }
+    }
+    if (!out.commit()) {
+        qWarning() << "Failed to write Bible database:" << destination << out.errorString();
+        return false;
+    }
+    return true;
+}
+
 bool BibleDatabase::isValid() const
 {
     return m_isValid && m_database.isOpen();
@@ -305,7 +344,7 @@ BibleReference BibleDatabase::parseReference(const QString& text)
     return ref;
 }
 
-QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference)
+QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference, const QString& translation)
 {
     BibleReference ref = parseReference(reference);
     if (!ref.isValid) {
@@ -321,10 +360,10 @@ QList<BibleVerse> BibleDatabase::lookupReference(const QString& reference)
     }
     ref.book = normalizedBook;
 
-    return lookupParsedReference(ref);
+    return lookupParsedReference(ref, translation.isEmpty() ? m_defaultTranslation : translation);
 }
 
-QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref)
+QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref, const QString& translation)
 {
     QList<BibleVerse> results;
 
@@ -365,7 +404,7 @@ QList<BibleVerse> BibleDatabase::lookupParsedReference(const BibleReference& ref
 
     query.prepare(sql);
     query.bindValue(":book", ref.book);
-    query.bindValue(":translation", m_defaultTranslation);
+    query.bindValue(":translation", translation);
     query.bindValue(":startChapter", ref.startChapter);
 
     if (ref.startVerse != 0) {

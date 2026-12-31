@@ -8,6 +8,7 @@
 #include <QLocalSocket>
 #include <QJsonObject>
 #include <QMap>
+#include <QSet>
 
 namespace Clarity {
 
@@ -21,6 +22,8 @@ class IpcServer : public QObject {
     Q_OBJECT
 
 public:
+    static const QString SERVER_NAME;   ///< Also used by SingleInstance
+
     explicit IpcServer(QObject* parent = nullptr);
     ~IpcServer();
 
@@ -50,6 +53,14 @@ public:
 signals:
     void clientConnected(QLocalSocket* client);
     void clientDisconnected(QLocalSocket* client);
+
+    /**
+     * @brief A display vanished without saying goodbye: it crashed or was killed
+     *
+     * Emitted just before clientDisconnected(). Displays that exit normally send
+     * a "closing" message first and don't cause this signal.
+     */
+    void clientLost(const QString& clientType);
     void messageReceived(QLocalSocket* client, const QJsonObject& message);
     void errorOccurred(const QString& error);
 
@@ -59,13 +70,13 @@ private slots:
     void onClientDisconnected();
 
 private:
+    bool writeTo(QLocalSocket* client, const QByteArray& data);
     void processMessage(QLocalSocket* client, const QByteArray& data);
 
     QLocalServer* m_server;
     QMap<QLocalSocket*, QString> m_clients; // Maps socket to client type
     QMap<QLocalSocket*, QByteArray> m_receiveBuffers; // Buffered data per client
-
-    static const QString SERVER_NAME;
+    QSet<QLocalSocket*> m_closingClients; // Said they are about to exit
 
     // Slide messages can embed base64 image data, so allow large messages,
     // but still bound memory against a misbehaving client.

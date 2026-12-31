@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "IpcClient.h"
+#include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDebug>
@@ -24,6 +25,11 @@ IpcClient::IpcClient(const QString& clientType, QObject* parent)
     // Reconnect timer: fires periodically when disconnected to try reconnecting
     m_reconnectTimer->setInterval(RECONNECT_INTERVAL_MS);
     connect(m_reconnectTimer, &QTimer::timeout, this, &IpcClient::attemptReconnect);
+
+    // Any normal exit (a "quit" command, the user closing the window) passes
+    // through here; a crash doesn't. That is how the control app tells them apart.
+    if (qApp)
+        connect(qApp, &QCoreApplication::aboutToQuit, this, &IpcClient::announceClosing);
 }
 
 IpcClient::~IpcClient()
@@ -70,6 +76,20 @@ void IpcClient::sendMessage(const QJsonObject& message)
 
     m_socket->write(data);
     m_socket->flush();
+}
+
+void IpcClient::announceClosing()
+{
+    if (!isConnected())
+        return;
+
+    QJsonObject message;
+    message["type"] = "closing";
+    sendMessage(message);
+    // The process is about to end and takes unsent data with it. The limit
+    // keeps an unresponsive control app from holding up the exit.
+    if (m_socket->bytesToWrite() > 0)
+        m_socket->waitForBytesWritten(500);
 }
 
 void IpcClient::onConnected()

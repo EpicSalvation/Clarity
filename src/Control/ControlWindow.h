@@ -12,6 +12,7 @@
 #include "Core/SettingsManager.h"
 #include "Core/BibleDatabase.h"
 #include "Core/SongLibrary.h"
+#include "Core/SongUsageTracker.h"
 #include <QSet>
 #include "Core/ThemeManager.h"
 #include "Core/MediaLibrary.h"
@@ -23,7 +24,9 @@
 #include "Core/EsvApiClient.h"
 #include "Core/ApiBibleClient.h"
 #include "Core/UpdateChecker.h"
+#include "Core/RecoveryStore.h"
 #include "ProcessManager.h"
+#include "PlaylistDelegate.h"
 #include "SlideGridDelegate.h"
 #include "SlideGridView.h"
 #include "LivePreviewPanel.h"
@@ -37,6 +40,8 @@
 #include <QLabel>
 #include <QShortcut>
 #include <QToolBar>
+#include <QMap>
+#include <QTimer>
 
 namespace Clarity {
 
@@ -55,6 +60,24 @@ public:
     explicit ControlWindow(QWidget* parent = nullptr);
     ~ControlWindow();
 
+public slots:
+    /**
+     * @brief Report library problems and offer to restore work lost in a crash
+     *
+     * Call once, after the window is shown. Kept out of the constructor
+     * because it opens message boxes, which need a window to belong to.
+     */
+    void runStartupChecks();
+
+    /**
+     * @brief Come to the front and open a presentation that was double-clicked
+     *
+     * Asks first if that would replace what is on screen, and waits while a
+     * dialog is open.
+     * @param filePath Empty to only come to the front
+     */
+    void openFromOutside(const QString& filePath);
+
 protected:
     void closeEvent(QCloseEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -65,6 +88,7 @@ private slots:
     void openPresentation();
     void savePresentation();
     void saveAsPresentation();
+    void autosaveForRecovery();
 
     // Navigation and control
     void onPrevSlide();
@@ -107,9 +131,11 @@ private slots:
     void gotoLastSlide();
     void gotoSlide(int index);
     void promptGotoSlide();
+    void backToLive();
 
     // Display control shortcuts
     void blackScreen();
+    void clearScreen();
     void whiteScreen();
     void clearText();
     void clearBackground();
@@ -164,15 +190,57 @@ private slots:
     void onClientDisconnected(QLocalSocket* client);
     void onMessageReceived(QLocalSocket* client, const QJsonObject& message);
 
+    // Display failures
+    void onDisplayLost(const QString& clientType);
+    void onDisplayLaunchFailed(const QString& clientType);
+    void sendScreenSettings();
+
 private:
     void setupUI();
     void setupShortcuts();
     void addSlideWithTemplate(SlideTemplate tmpl); ///< Open editor pre-loaded with template, then insert
     void initializeBibleDatabase();
     void updateUI();
-    void broadcastCurrentSlide();
+
+    // What is on screen. The first two are the only ways to change it.
+    void goLive(int index);                ///< Show this slide, because the operator asked for it
+    void refreshLive();                    ///< After any change: update the displays if it concerns the live slide
+    void showLive();                       ///< Send the current slide everywhere and end any blackout
+    void rememberLiveSlide();
+    void sendToOutputs(const QJsonObject& message);
+    void sendToConfidence();               ///< Only if something changed
+    QJsonObject appearance(const Slide& slide) const;   ///< What can be seen of it, for comparison
+    int autoAdvanceDuration() const;       ///< Of the live slide, in seconds
+
+    // What the operator is looking at
+    void showItem(int itemIndex);          ///< In the grid, not on screen
+    int newItemIndex() const;              ///< Where to insert
+
+    void sendCurrentStateTo(const QString& clientType);
+    void updateLivePreview();
+    bool explainAutomaticSlide(int flatIndex);   ///< True (and tells the user) if it can't be changed
+    QString liveWarning(int flatIndex) const;    ///< Empty unless deleting this removes the live slide
+    QString deleteQuestion(int flatIndex) const; ///< Names exactly what deleting this slide removes
+    Slide liveSlide() const;               ///< What the audience should see now, unless blacked out
+    QJsonObject liveOutputMessage() const; ///< liveSlide(), to be shown without a transition
+    QJsonObject outputMessage(const Slide& currentSlide) const;
+    QJsonObject confidenceMessageForCurrentSlide() const;
+    /// Turn a screen override on or off; @p override is its m_is... flag below
+    void toggleScreenOverride(bool& override);
+    void onScreenStatus(const QJsonObject& status);
+    void showDisplayAlert(const QString& clientType, const QString& text, int hideAfterMs = 0);
+    void clearDisplayAlert(const QString& clientType);
+    static QString displayName(const QString& clientType);
     void updateWindowTitle();
     bool promptSaveIfDirty();
+    bool writePresentation(const QString& filePath);  ///< Save to filePath and make it the current file
+    /// Every .cly goes through here. Finds its videos and asks about missing songs.
+    Presentation* loadPresentation(QJsonObject json, const QString& filePath);
+    void offerMissingSongs(Presentation* presentation);
+    void reportMissingContent(Presentation* presentation, const QStringList& missingVideos);
+    void showLoadedPresentation(Presentation* presentation, const QString& filePath);
+    void reportStorageProblems();
+    void offerCrashRecovery();
     void markDirty();
     void markClean();
     void updatePreviewStates();
@@ -180,10 +248,11 @@ private:
     void startAutoAdvanceForCurrentSlide();
     void broadcastAutoAdvanceState();
     void autoSyncCurrentGroupToLibrary();
-    void restoreFromSnapshot(const QJsonObject& snapshot);
+    void restoreFromSnapshot(PresentationSnapshot snapshot);
     void showStartupScreen();
     void showEditingUI();
     void openFile(const QString& filePath);
+    void openWaitingFile();   ///< Second half of openFromOutside()
     void closePresentation();
     void updateMenuStates();
 
@@ -196,10 +265,12 @@ private:
     QWidget* m_editingWidget;                ///< Editing UI container (page 1)
     QListView* m_slideListView;              ///< Left panel list view (playlist)
     SlideGridView* m_slideGridView;           ///< Center grid view for slide thumbnails
+    PlaylistDelegate* m_playlistDelegate;    ///< Marks the live item
     SlideGridDelegate* m_slideDelegate;      ///< Custom delegate for grid rendering
     LivePreviewPanel* m_livePreviewPanel;    ///< Right panel live preview
     MediaDrawer* m_mediaDrawer;              ///< Bottom media library drawer
     QPushButton* m_addSlideToGroupBtn;       ///< '+' button for adding slides to a group
+    QPushButton* m_backToLiveButton;         ///< Shown while looking at another item
     QSplitter* m_mainSplitter;               ///< Vertical splitter for content + drawer
     QAction* m_toggleMediaDrawerAction;      ///< View menu toggle action
     QPushButton* m_addSlideButton;
@@ -229,6 +300,8 @@ private:
     SlideGroupLibrary* m_slideGroupLibrary;
     ThemeManager* m_themeManager;
     MediaLibrary* m_mediaLibrary;
+    QString m_fileToOpen;   ///< See openFromOutside(); waiting for a dialog to close
+    QJsonObject m_videoFingerprints;   ///< Of the opened file, for videos missing here
     VideoThumbnailGenerator* m_thumbnailGenerator;
     RemoteServer* m_remoteServer;
     AutoAdvanceTimer* m_autoAdvanceTimer;
@@ -244,6 +317,21 @@ private:
     bool m_isDirty;
     bool m_hasPresentation = false;
 
+    // Crash recovery
+    RecoveryStore m_recoveryStore;       ///< On-disk copy of unsaved work
+    QTimer* m_autosaveTimer;             ///< Runs only while there is unsaved work
+    QString m_unusableBiblePath;         ///< Personal bible.db that couldn't be opened, if any
+
+    // The live slide as the audience sees it. Not looked up again each time:
+    // the presentation may be ahead of the screen (see refreshLive()).
+    Slide m_liveSlide;                    ///< Including an inherited background
+    QJsonObject m_liveSource;             ///< The slide itself when it was last shown
+    QJsonObject m_lastAppearance;         ///< Last sent to the output
+    QJsonObject m_lastConfidenceMessage;
+    int m_liveAutoAdvance = 0;            ///< Duration the countdown was started with
+    QTimer* m_refreshTimer = nullptr;     ///< Runs refreshLive() once after a change
+    bool m_updatingUI = false;            ///< updateUI() is moving the selection, not the operator
+
     // Display state tracking for toggle shortcuts
     bool m_isBlackout = false;
     bool m_isWhiteout = false;
@@ -254,11 +342,21 @@ private:
     bool m_confidenceVisible = false;   ///< Whether confidence monitor is visible (not just connected)
     bool m_ndiVisible = false;          ///< Whether NDI output is running
 
+    // Display failures
+    QToolBar* m_alertBar = nullptr;            ///< Red bar across the top, hidden while all is well
+    QLabel* m_alertLabel = nullptr;
+    QMap<QString, QString> m_displayAlerts;    ///< Current alert per display type
+    QSet<QString> m_restartingDisplays;        ///< Relaunched after a crash, not back yet
+    QSet<QString> m_displaysWithOwnScreen;     ///< Have used a screen other than the operator's
+    QSet<QString> m_displaysWithoutScreen;     ///< Running, but their screen isn't connected
+
     // Media drawer state
     int m_drawerExpandedHeight = 200;  ///< Remembered drawer height when expanded
 
-    // Song usage tracking (prevents duplicate records per session)
-    QSet<int> m_recordedSongUsage;  ///< Song IDs that have been recorded this session
+    // Song uses for the CCLI report
+    int readableSongId() const;   ///< In the library; 0 or less if the congregation sees no song
+    void trackSongUsage();        ///< Runs every second
+    SongUsageTracker m_songUsageTracker;
 
     bool m_updateCheckInitiated = false;
 };

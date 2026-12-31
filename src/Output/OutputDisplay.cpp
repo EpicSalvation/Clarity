@@ -123,15 +123,8 @@ void OutputDisplay::onMessageReceived(const QJsonObject& message)
         }
     } else if (type == "clearOutput") {
         clearDisplay();
-    } else if (type == "clearText") {
-        clearTextOnly();
-    } else if (type == "clearBackground") {
-        QString bgColor = message["backgroundColor"].toString("#000000");
-        clearBackgroundOnly(QColor(bgColor));
-    } else if (type == "toggleFullscreen") {
-        emit toggleFullscreen();
-    } else if (type == "toggleVisibility") {
-        emit toggleVisibility();
+    } else if (type == "toggleFullscreen" || type == "toggleVisibility" || type == "setScreen") {
+        // About the window, not its content: handled by DisplayWindow
     } else if (type == "quit") {
         qDebug() << "OutputDisplay: Received quit command, shutting down";
         QCoreApplication::quit();
@@ -384,7 +377,7 @@ void OutputDisplay::updateSlide(const Slide& slide)
 
     if (changed) {
         qint64 elapsed = m_slideUpdateTimer.elapsed();
-        qDebug() << "OutputDisplay: Updated slide:" << m_slideText.left(30);
+        qDebug() << "OutputDisplay: Updated slide";   // not its text: logs are sent to others
 
         // Log blur configuration if any blur is active
         logBlurConfig(slide);
@@ -478,54 +471,6 @@ void OutputDisplay::clearDisplay()
     emit isClearedChanged();
 
     qDebug() << "OutputDisplay: Display cleared";
-}
-
-void OutputDisplay::clearTextOnly()
-{
-    m_slideText.clear();
-    m_slideRichText.clear();
-    m_useRichText = false;
-    m_textZonesJson = "[]";
-    m_hasTextZones = false;
-
-    emit slideTextChanged();
-    emit slideRichTextChanged();
-    emit useRichTextChanged();
-    emit textZonesJsonChanged();
-    emit hasTextZonesChanged();
-
-    // Trigger immediate update in QML
-    emit cutTransition();
-
-    qDebug() << "OutputDisplay: Text cleared (background preserved)";
-}
-
-void OutputDisplay::clearBackgroundOnly(const QColor& bgColor)
-{
-    m_backgroundColor = bgColor;
-    m_backgroundType = "solidColor";
-    m_backgroundImageData.clear();
-    m_gradientStopsJson = "[]";
-    m_backgroundVideoSource.clear();
-
-    // Disable legibility effects that depend on the original background
-    m_overlayEnabled = false;
-    m_textContainerEnabled = false;
-    m_textBandEnabled = false;
-
-    emit backgroundColorChanged();
-    emit backgroundTypeChanged();
-    emit backgroundImageDataChanged();
-    emit gradientStopsJsonChanged();
-    emit backgroundVideoSourceChanged();
-    emit overlayEnabledChanged();
-    emit textContainerEnabledChanged();
-    emit textBandEnabledChanged();
-
-    // Trigger immediate update in QML
-    emit cutTransition();
-
-    qDebug() << "OutputDisplay: Background cleared to" << bgColor.name() << "(text preserved)";
 }
 
 void OutputDisplay::transitionComplete()

@@ -27,6 +27,7 @@ public:
     void connectToServer();
     void disconnectFromServer();
     bool isConnected() const;
+    QString clientType() const { return m_clientType; }
 
     void sendMessage(const QJsonObject& message);
 
@@ -42,6 +43,7 @@ private slots:
     void onReadyRead();
     void onError(QLocalSocket::LocalSocketError error);
     void attemptReconnect();
+    void announceClosing();
 
 private:
     void processMessage(const QByteArray& data);

@@ -3,13 +3,14 @@
 
 #include "OutputMain.h"
 #include "OutputDisplay.h"
+#include "Core/DisplayWindow.h"
+#include "Core/SleepBlocker.h"
 #include "Core/Version.h"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QCommandLineParser>
-#include <QScreen>
 #include <QWindow>
 #include <QDebug>
 #include <QUrl>
@@ -36,10 +37,14 @@ int OutputMain::run(int argc, char* argv[])
     parser.addOption(outputOption);
 
     QCommandLineOption screenOption("screen",
-                                     "Screen index to display on",
+                                     "Screen index to display on, or -1 to choose automatically",
                                      "index",
-                                     "0");
+                                     QString::number(DisplayWindow::AUTOMATIC));
     parser.addOption(screenOption);
+
+    QCommandLineOption waitOption("wait-for-own-screen",
+                                  "When choosing automatically, never use the primary screen");
+    parser.addOption(waitOption);
 
     parser.process(app);
 
@@ -68,28 +73,19 @@ int OutputMain::run(int argc, char* argv[])
         return -1;
     }
 
-    // Set the window to the specified screen BEFORE showing it
-    QList<QScreen*> screens = QGuiApplication::screens();
-    if (screenIndex >= 0 && screenIndex < screens.size()) {
-        QScreen* targetScreen = screens[screenIndex];
+    // Lives in this process rather than the control app, so the projector stays
+    // on even if the control app crashes. Declared before displayWindow, which
+    // uses it.
+    SleepBlocker sleepBlocker;
 
-        // Move window to target screen first
-        window->setScreen(targetScreen);
-
-        // Position window on the target screen
-        window->setGeometry(targetScreen->geometry());
-
-        qDebug() << "OutputMain: Set window to screen" << screenIndex
-                 << "(" << targetScreen->name() << ")"
-                 << "at geometry" << targetScreen->geometry();
-    } else {
-        qWarning() << "OutputMain: Invalid screen index" << screenIndex
-                   << "- using default screen (available screens:" << screens.size() << ")";
-    }
-
-    // Now show the window in fullscreen mode
-    window->showFullScreen();
-    qDebug() << "OutputMain: Window shown in fullscreen on screen" << window->screen()->name();
+    // Shows the window on the right screen, and follows that screen if it is
+    // unplugged and reconnected later
+    DisplayWindow displayWindow(window, screenIndex);
+    if (parser.isSet(waitOption))
+        displayWindow.waitForOwnScreen();
+    displayWindow.setIpcClient(displayController.ipcClient());
+    displayWindow.setSleepBlocker(&sleepBlocker);
+    displayWindow.start();
 
     return app.exec();
 }

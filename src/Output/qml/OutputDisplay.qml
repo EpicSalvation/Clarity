@@ -9,7 +9,7 @@ import QtQuick.Window
  *
  * All visual rendering is in OutputDisplayContent.qml (Item-rooted),
  * shared between this fullscreen window mode and NDI offscreen mode.
- * This wrapper only handles window-specific behavior (fullscreen, visibility).
+ * This wrapper only provides the window itself; C++ places and shows it.
  */
 Window {
     id: root
@@ -24,32 +24,9 @@ Window {
         anchors.fill: parent
     }
 
-    // Window-specific signal handlers
-    Connections {
-        target: displayController
-
-        // Toggle fullscreen mode when F key is pressed
-        function onToggleFullscreen() {
-            if (root.visibility === Window.FullScreen) {
-                root.visibility = Window.Windowed
-                console.log("OutputDisplay: Switched to windowed mode")
-            } else {
-                root.visibility = Window.FullScreen
-                console.log("OutputDisplay: Switched to fullscreen mode")
-            }
-        }
-
-        // Toggle visibility when O key is pressed
-        function onToggleVisibility() {
-            if (root.visible) {
-                root.visible = false
-                console.log("OutputDisplay: Hidden")
-            } else {
-                root.visible = true
-                console.log("OutputDisplay: Shown")
-            }
-        }
-    }
+    // Which screen the window is on, and whether it is shown or fullscreen, is
+    // controlled from C++ (DisplayWindow), because QML can't tell when a
+    // projector is unplugged.
 
     Component.onCompleted: {
         console.log("OutputDisplay Window wrapper loaded")

@@ -3,6 +3,7 @@
 
 #include "ScriptureItem.h"
 #include "SettingsManager.h"
+#include <QJsonArray>
 
 namespace Clarity {
 
@@ -45,19 +46,23 @@ QString ScriptureItem::displaySubtitle() const
     return QString();
 }
 
+const QList<BibleVerse>& ScriptureItem::verses() const
+{
+    if (m_verses.isEmpty() && m_bibleDatabase && m_bibleDatabase->isValid())
+        m_verses = m_bibleDatabase->lookupReference(m_reference, m_translation);
+    return m_verses;
+}
+
+bool ScriptureItem::isTranslationMissing() const
+{
+    return !m_reference.isEmpty() && !m_translation.isEmpty() && verses().isEmpty()
+        && m_bibleDatabase && m_bibleDatabase->isValid()
+        && !m_bibleDatabase->translationExists(m_translation);
+}
+
 QList<Slide> ScriptureItem::generateSlides() const
 {
     QList<Slide> slides;
-
-    if (!m_bibleDatabase || !m_bibleDatabase->isValid()) {
-        // No database - return a placeholder slide
-        Slide errorSlide(tr("Bible database not available"));
-        if (m_hasCustomStyle) {
-            m_itemStyle.applyTo(errorSlide);
-        }
-        slides.append(errorSlide);
-        return slides;
-    }
 
     if (m_reference.isEmpty()) {
         Slide errorSlide(tr("No scripture reference specified"));
@@ -68,18 +73,16 @@ QList<Slide> ScriptureItem::generateSlides() const
         return slides;
     }
 
-    // Set translation if specified
-    if (!m_translation.isEmpty()) {
-        // Note: BibleDatabase uses a default translation; we might need to
-        // temporarily set it or add a method that takes translation as parameter
-        // For now, we work with the database's current default
-    }
-
-    // Look up the verses
-    QList<BibleVerse> verses = m_bibleDatabase->lookupReference(m_reference);
+    const QList<BibleVerse>& verses = this->verses();
 
     if (verses.isEmpty()) {
-        Slide errorSlide(tr("Scripture not found: %1").arg(m_reference));
+        QString problem = tr("Scripture not found: %1").arg(m_reference);
+        if (!m_bibleDatabase || !m_bibleDatabase->isValid())
+            problem = tr("Bible database not available");
+        else if (isTranslationMissing())
+            // Better than another translation under this one's name
+            problem = tr("%1\nThe %2 translation isn't installed").arg(m_reference, m_translation);
+        Slide errorSlide(problem);
         if (m_hasCustomStyle) {
             m_itemStyle.applyTo(errorSlide);
         }
@@ -237,6 +240,7 @@ void ScriptureItem::setReference(const QString& reference)
 {
     if (m_reference != reference) {
         m_reference = reference;
+        m_verses.clear();
         invalidateSlideCache();
         emit itemChanged();
     }
@@ -246,6 +250,7 @@ void ScriptureItem::setTranslation(const QString& translation)
 {
     if (m_translation != translation) {
         m_translation = translation;
+        m_verses.clear();
         invalidateSlideCache();
         emit itemChanged();
     }
@@ -304,6 +309,18 @@ QJsonObject ScriptureItem::toJson() const
     json["oneVersePerSlide"] = m_oneVersePerSlide;
     json["includeVerseReferences"] = m_includeVerseReferences;
     json["includeHeaderSlide"] = m_includeHeaderSlide;
+
+    QJsonArray versesJson;
+    for (const BibleVerse& verse : verses()) {
+        QJsonObject verseJson{{"book", verse.book}, {"chapter", verse.chapter},
+                              {"verse", verse.verse}, {"text", verse.text},
+                              {"translation", verse.translation}};
+        if (!verse.richText.isEmpty())
+            verseJson["richText"] = verse.richText;
+        versesJson.append(verseJson);
+    }
+    if (!versesJson.isEmpty())
+        json["verses"] = versesJson;
     return json;
 }
 
@@ -323,6 +340,19 @@ ScriptureItem* ScriptureItem::fromJson(const QJsonObject& json, BibleDatabase* d
     item->m_includeVerseReferences = json["includeVerseReferences"].toBool(true);
     item->m_includeHeaderSlide = json["includeHeaderSlide"].toBool(true);
     item->m_bibleDatabase = database;
+
+    const QJsonArray versesJson = json["verses"].toArray();
+    for (const QJsonValue& value : versesJson) {
+        const QJsonObject verseJson = value.toObject();
+        BibleVerse verse;
+        verse.book = verseJson["book"].toString();
+        verse.chapter = verseJson["chapter"].toInt();
+        verse.verse = verseJson["verse"].toInt();
+        verse.text = verseJson["text"].toString();
+        verse.richText = verseJson["richText"].toString();
+        verse.translation = verseJson["translation"].toString();
+        item->m_verses.append(verse);
+    }
 
     return item;
 }
