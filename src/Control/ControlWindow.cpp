@@ -9,6 +9,7 @@
 #include "ScriptureInsertDialog.h"
 #include "SongLibraryDialog.h"
 #include "ThemeSelectorDialog.h"
+#include "Core/LogFile.h"
 #include "Core/SlidePreviewRenderer.h"
 #include "Core/PresentationItem.h"
 #include "Core/SongItem.h"
@@ -460,6 +461,13 @@ void ControlWindow::setupUI()
     helpMenu->addSeparator();
     helpMenu->addAction(tr("&Welcome Tour..."), this, &ControlWindow::startMainTour);
     helpMenu->addAction(tr("Check for &Updates..."), this, [this]{ onCheckForUpdates(false); });
+    helpMenu->addAction(tr("Open &Log Folder"), this, [this] {
+        const QString folder = LogFile::defaultFolder();
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder)))
+            QMessageBox::information(this, tr("Log Folder"),
+                                     tr("The log files are in this folder:\n%1")
+                                         .arg(QDir::toNativeSeparators(folder)));
+    });
     helpMenu->addSeparator();
     helpMenu->addAction(tr("&About Clarity..."), this, &ControlWindow::showAbout);
 
@@ -1564,6 +1572,7 @@ QString ControlWindow::displayName(const QString& clientType)
 
 void ControlWindow::showDisplayAlert(const QString& clientType, const QString& text, int hideAfterMs)
 {
+    qWarning() << "Shown to the operator:" << text;
     m_displayAlerts[clientType] = text;
     m_alertLabel->setText(QStringList(m_displayAlerts.values()).join('\n'));
     m_alertBar->show();

@@ -137,19 +137,14 @@ Clarity now includes comprehensive presentation features suitable for worship se
 
 ### Prerequisites
 
-- Qt 6.5 or later
+- Qt 6.10 or later
 - CMake 3.16 or later
-- C++17 compatible compiler (GCC 7+, Clang 5+, MSVC 2017+)
+- C++17 compatible compiler that your Qt version supports (on Windows: MSVC 2022)
 - **FFmpeg** (optional, for video thumbnails)
 
 **Required Qt modules:**
-- Qt6::Core
-- Qt6::Widgets
-- Qt6::Quick
-- Qt6::Network
-- Qt6::Multimedia
-- Qt6::OpenGL
-- Qt5Compat::GraphicalEffects
+- Qt6::Core, Gui, Widgets, Quick, Network, Sql, Svg, OpenGL and LinguistTools
+- Qt6::Multimedia and Qt6::WebSockets (separate options in the Qt installer)
 - Qt6::Test (only for the automated tests)
 
 **Optional runtime dependencies:**
@@ -181,7 +176,7 @@ cmake --build .
 # Using Qt from official installer
 mkdir build
 cd build
-cmake -DCMAKE_PREFIX_PATH="C:/Qt/6.5.0/msvc2019_64" ..
+cmake -DCMAKE_PREFIX_PATH="C:/Qt/6.10.1/msvc2022_64" ..
 cmake --build . --config Release
 
 # Run
@@ -235,6 +230,16 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
    - A saved presentation contains its songs, scripture and images, so it can be opened on another computer
    - Double-click a `.cly` file to open it (set up by the Windows installer). If Clarity is already running, it opens there
    - Videos are too large for that: keep them in the same folder as the presentation and copy both
+
+## When Something Goes Wrong
+
+Clarity writes log files. Open them with **Help > Open Log Folder**, and send the
+ones of that day if you ask somebody for help.
+
+- The control app and each display have a file of their own, named after the time they were started
+- A file that doesn't end with "Ended normally" is from a crash
+- They contain file paths (often with your user name) and song titles, but not the text of slides, passwords or API keys
+- Files older than 30 days are deleted, and all together take at most about 50 MB
 
 ## Project Structure
 

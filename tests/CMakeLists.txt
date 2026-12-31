@@ -56,6 +56,11 @@ add_executable(SongUsageTest SongUsageTest.cpp TestSupport.h)
 target_link_libraries(SongUsageTest PRIVATE ClarityControlForTests)
 add_test(NAME SongUsage COMMAND SongUsageTest)
 
+# The log files.
+add_executable(LogFileTest LogFileTest.cpp TestSupport.h)
+target_link_libraries(LogFileTest PRIVATE ClarityCore Qt6::Test)
+add_test(NAME LogFile COMMAND LogFileTest)
+
 # Undo with many pictures.
 add_executable(UndoTest UndoTest.cpp TestSupport.h)
 target_link_libraries(UndoTest PRIVATE ClarityControlForTests)
@@ -89,7 +94,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo RemoteSecurity PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

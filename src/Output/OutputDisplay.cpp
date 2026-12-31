@@ -377,7 +377,7 @@ void OutputDisplay::updateSlide(const Slide& slide)
 
     if (changed) {
         qint64 elapsed = m_slideUpdateTimer.elapsed();
-        qDebug() << "OutputDisplay: Updated slide:" << m_slideText.left(30);
+        qDebug() << "OutputDisplay: Updated slide";   // not its text: logs are sent to others
 
         // Log blur configuration if any blur is active
         logBlurConfig(slide);

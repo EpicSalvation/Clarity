@@ -31,8 +31,8 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# Find Qt6 packages
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Quick Network Sql Multimedia WebSockets LinguistTools OpenGL Svg)
+# Find Qt6 packages. 6.10 is needed for QSortFilterProxyModel::endFilterChange().
+find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Quick Network Sql Multimedia WebSockets LinguistTools OpenGL Svg)
 
 # Generate Version.h from template — single source of truth for version info.
 # The template lives in src/Core/Version.h.in; the generated header goes into
@@ -99,6 +99,8 @@ add_library(ClarityCore STATIC
     src/Core/WheelEventFilter.cpp
     src/Core/SlidePreviewRenderer.h
     src/Core/SlidePreviewRenderer.cpp
+    src/Core/LogFile.h
+    src/Core/LogFile.cpp
     src/Core/MediaLibrary.h
     src/Core/MediaLibrary.cpp
     src/Core/SavedVideos.h

@@ -117,6 +117,7 @@ clarity/
 
 ### Error Handling
 - Never silently fail; log errors with `qWarning()` or `qCritical()`
+- All messages go to log files (`LogFile`), which users send to others for help. Never log the text of slides, passwords, PINs or API keys
 - IPC disconnection: output keeps displaying current slide, control shows status
 - Validate all JSON before processing
 
@@ -569,7 +570,7 @@ Window {
 ## Build Instructions
 
 ### Prerequisites
-- Qt 6.5+ with: Core, Widgets, Quick, Network
+- Qt 6.10+ with: Core, Gui, Widgets, Quick, Network, Sql, Multimedia, WebSockets, LinguistTools, OpenGL, Svg
 - CMake 3.16+
 - C++17 compatible compiler
 

@@ -11,6 +11,7 @@
  */
 
 #include "Control/ControlMain.h"
+#include "Core/LogFile.h"
 #include "Output/OutputMain.h"
 #include "Confidence/ConfidenceMain.h"
 #ifdef CLARITY_NDI_ENABLED
@@ -38,6 +39,12 @@ int main(int argc, char* argv[])
             isNdi = true;
         }
     }
+
+    // The log file needs these to find its folder, before there is an application
+    QCoreApplication::setOrganizationName("Clarity");
+    QCoreApplication::setApplicationName("Clarity");
+    const Clarity::LogFile log(isOutput ? "output" : isConfidence ? "confidence"
+                               : isNdi ? "ndi" : "control");
 
     // Route to appropriate mode
     if (isOutput) {

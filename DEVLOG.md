@@ -4,6 +4,42 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Log Files, Correct Qt Version
+
+### Summary
+Clarity writes log files, so that it can be found out afterwards what went wrong in a service. The documentation names the Qt version that is really needed.
+
+### Work Completed
+- **Log files** for the control app and every display (`LogFile`), in the `logs` folder beside the media library. **Help > Open Log Folder** opens it.
+- The log contains every message that was reported before but went nowhere on Windows, the version and system, and the alerts shown to the operator.
+- A file that doesn't end with "Ended normally" is from a process that crashed or was killed.
+- Files are deleted after 30 days, or when all together exceed 50 MB.
+- The NDI output had its own log in the temporary folder. It uses the common one now.
+- The output no longer logs the first words of each slide.
+- **Qt 6.10** instead of 6.5 in README and CLAUDE.md, with the modules that are really used (Qt5Compat isn't). CMake checks the version, instead of failing later with a compiler error.
+
+### Technical Decisions
+- **One file per process**, so that several processes never write to the same one, and nothing has to be renamed while open (impossible on Windows).
+- **Every message is written at once.** Slower than collecting them, but the last ones before a crash are the interesting ones.
+- **No text of slides, PINs or keys**, because users send these files to others.
+
+### Testing
+- New `LogFileTest`.
+- Full suite on Linux. In the real app: output and control app crashed, in a home folder with a special character in its name.
+
+### Issues/Blockers
+- The log shows that and when a process crashed, not where in the code.
+- File paths in the log can contain the user's name.
+- Not tested on Windows or Mac.
+
+### Next Steps
+- All findings of the review are done. Test on Windows, then a pull request.
+
+### Commit(s)
+Branch: `claude/relaxed-volta-a1809z`
+
+---
+
 ## 2026-12-31 - Undo Shares Pictures
 
 ### Summary
