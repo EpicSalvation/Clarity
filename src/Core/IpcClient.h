@@ -24,7 +24,9 @@ public:
     explicit IpcClient(const QString& clientType, QObject* parent = nullptr);
     ~IpcClient();
 
+    /// Connects now or as soon as the control app runs, and again after it quit
     void connectToServer();
+    /// Until connectToServer() is called again
     void disconnectFromServer();
     bool isConnected() const;
     QString clientType() const { return m_clientType; }
@@ -52,13 +54,16 @@ private:
     QString m_clientType;
     QByteArray m_receiveBuffer;
     QTimer* m_reconnectTimer;
+    bool m_stayConnected = false;   ///< Reconnect when the connection is lost
 
     static const QString SERVER_NAME;
     static const int RECONNECT_INTERVAL_MS = 2000;
 
-    // Slide messages can embed base64 image data, so allow large messages,
-    // but still bound memory against a runaway stream.
-    static constexpr qsizetype MAX_RECEIVE_BUFFER_SIZE = 64 * 1024 * 1024;
+    // For a single message. Pictures are sent at full size, and the confidence
+    // monitor gets those of two slides at once. A slide over the limit would
+    // never be shown: the display would reconnect, get it again, and so on.
+    // The limit is only there to bound memory against a runaway stream.
+    static constexpr qsizetype MAX_MESSAGE_SIZE = 512 * 1024 * 1024;
 };
 
 } // namespace Clarity

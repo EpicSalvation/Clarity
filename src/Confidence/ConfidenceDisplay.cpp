@@ -88,6 +88,14 @@ void ConfidenceDisplay::onMessageReceived(const QJsonObject& message)
 {
     QString type = message["type"].toString();
 
+    const char* slideKey = type == "confidenceData" ? "currentSlide"
+                         : type == "slideData" ? "slide" : nullptr;
+    if (slideKey && !message[slideKey].isObject()) {
+        // Reading it anyway would show an empty slide
+        qWarning() << "ConfidenceDisplay: Ignoring" << type << "without a slide";
+        return;
+    }
+
     if (type == "confidenceData") {
         // Enhanced message specifically for confidence monitor
         // Contains current slide, next slide, and presentation metadata

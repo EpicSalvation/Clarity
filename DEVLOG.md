@@ -4,6 +4,36 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Tests of the Messages Between Processes
+
+### Summary
+Tests of how messages arrive when they are split, joined, damaged or very big, and of reconnecting. Five bugs turned up in the displays' side, and all are fixed.
+
+### Work Completed
+- **A display started before the control app never connected.** It only tried again after losing a connection, not if the first attempt failed.
+- **Big pictures:** pictures are sent at full size, two at a time to the confidence monitor. Above 64 MB (about 48 MB of pictures), the display dropped the connection, got the same slide again after reconnecting, and so on. The limit is 512 MB now.
+- **Several slides waiting:** the limit counted all of them together, so a display that was busy for a moment could lose the connection.
+- **Disconnecting on purpose** was undone two seconds later. Only the end of the program uses it so far.
+- **A slide message without a slide** put an empty blue slide on screen. It is ignored now, with a warning in the log.
+
+### Technical Decisions
+- **The control app's limit stays at 64 MB.** Displays only send it short messages.
+
+### Testing
+- New `IpcTest`, with a plain socket on one side to decide which bytes arrive when. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- The 512 MB limit itself isn't tested, as that would take over a gigabyte of memory.
+
+### Next Steps
+- Tests of auto-advance.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Slide Save and Load Tests
 
 ### Summary

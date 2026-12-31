@@ -82,6 +82,11 @@ void OutputDisplay::onMessageReceived(const QJsonObject& message)
     QString type = message["type"].toString();
 
     if (type == "slideData") {
+        if (!message["slide"].isObject()) {
+            // Reading it anyway would put an empty slide on screen
+            qWarning() << "OutputDisplay: Ignoring slideData without a slide";
+            return;
+        }
         QJsonObject slideJson = message["slide"].toObject();
         Slide slide = Slide::fromJson(slideJson);
 
