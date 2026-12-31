@@ -81,6 +81,23 @@ add_executable(RemoteSecurityTest RemoteSecurityTest.cpp TestSupport.h)
 target_link_libraries(RemoteSecurityTest PRIVATE ClarityControlForTests Qt6::WebSockets)
 add_test(NAME RemoteSecurity COMMAND RemoteSecurityTest)
 
+# Songs from other programs.
+add_executable(SongImportTest SongImportTest.cpp TestSupport.h)
+target_link_libraries(SongImportTest PRIVATE ClarityCore Qt6::Test)
+add_test(NAME SongImport COMMAND SongImportTest)
+
+# Bible references, keyword search and choosing verses.
+add_executable(BibleReferenceTest BibleReferenceTest.cpp TestSupport.h)
+target_link_libraries(BibleReferenceTest PRIVATE ClarityControlForTests)
+target_compile_definitions(BibleReferenceTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME BibleReference COMMAND BibleReferenceTest)
+
+# These two only write to folders of their own, so they may overlap. A damaged
+# file must not make an import run forever.
+set_tests_properties(SongImport BibleReference PROPERTIES
+    TIMEOUT 60 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
+
 # Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers
 # to simulate that; since Qt 6.9 they have a CMake package of their own.
 find_package(Qt6 QUIET OPTIONAL_COMPONENTS GuiPrivate)

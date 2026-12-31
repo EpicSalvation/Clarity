@@ -8,6 +8,7 @@
 #include <QStandardPaths>
 #include <QFile>
 #include <QFileInfo>
+#include <QStringDecoder>
 #include <algorithm>
 #include <QDebug>
 
@@ -246,20 +247,42 @@ void SongLibrary::recordUsage(int id, const QString& eventName)
     }
 }
 
+/// The text of a file from another program, whatever encoding and line ends it uses
+static QString decodeText(const QByteArray& data)
+{
+    // With a byte order mark (Notepad's "Unicode" is UTF-16), the file says it itself
+    QStringDecoder decoder(QStringConverter::encodingForData(data).value_or(QStringConverter::Utf8));
+    QString text = decoder(data);
+    if (decoder.hasError()) {
+        // Not UTF-8: the Western European encoding of older Windows programs.
+        // It is Latin-1 with letters and typographic quotes in 0x80-0x9F.
+        static const char16_t SPECIAL[] =
+            u"\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F"
+            u"\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178";
+        text = QString::fromLatin1(data);
+        for (QChar& c : text)
+            if (c.unicode() >= 0x80 && c.unicode() <= 0x9F)
+                c = QChar(SPECIAL[c.unicode() - 0x80]);
+    }
+    text.replace("\r\n", "\n");
+    text.replace('\r', '\n');
+    return text;
+}
+
 Song SongLibrary::importFromFile(const QString& filePath)
 {
     QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::ReadOnly)) {
         qWarning() << "Failed to open file for import:" << file.errorString();
         return Song();
     }
 
-    QString content = QString::fromUtf8(file.readAll());
+    const QString content = decodeText(file.readAll());
     file.close();
 
     QFileInfo fileInfo(filePath);
     QString suffix = fileInfo.suffix().toLower();
-    QString baseName = fileInfo.baseName();
+    QString baseName = fileInfo.completeBaseName();
 
     Song song;
 

@@ -378,7 +378,7 @@ public:
     /**
      * @brief Import from OpenLyrics XML format
      * @param xml XML content string
-     * @return Song object (empty title if parsing failed)
+     * @return Song object (empty if the file is damaged)
      */
     static Song fromOpenLyrics(const QString& xml);
 
@@ -402,11 +402,11 @@ public:
      *
      * USR is an INI-style format used by SongSelect:
      * - [File] section with Type and Version
-     * - [S <CCLI#>] section with song data
+     * - [S <CCLI#>] or [S A<CCLI#>] section with song data
      * - Title, Author (pipe-delimited), Copyright (pipe-delimited)
      * - Themes (slash-delimited)
-     * - Fields (tab-delimited section names like "Vers 1", "Chorus 1")
-     * - Words (tab-delimited sections, /n for newlines within sections)
+     * - Fields (tab- or /t-delimited section names like "Vers 1", "Chorus 1")
+     * - Words (tab- or /t-delimited sections, /n for newlines within sections)
      */
     static Song fromUsrFile(const QString& content);
 

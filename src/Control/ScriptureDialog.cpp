@@ -504,24 +504,9 @@ void ScriptureDialog::updatePreview()
 
         if (includeRef && !m_selectedVerses.isEmpty()) {
             // Build reference string for range
-            const BibleVerse& first = m_selectedVerses.first();
-            const BibleVerse& last = m_selectedVerses.last();
+            const QString refStr = m_bible->referenceTo(m_selectedVerses);
 
-            QString refStr;
-            if (m_selectedVerses.count() == 1) {
-                refStr = first.reference();
-            } else if (first.book == last.book && first.chapter == last.chapter) {
-                refStr = QString("%1 %2:%3-%4")
-                    .arg(first.book).arg(first.chapter).arg(first.verse).arg(last.verse);
-            } else if (first.book == last.book) {
-                refStr = QString("%1 %2:%3-%4:%5")
-                    .arg(first.book).arg(first.chapter).arg(first.verse)
-                    .arg(last.chapter).arg(last.verse);
-            } else {
-                refStr = QString("%1 - %2").arg(first.reference(), last.reference());
-            }
-
-            previewText += QString("\n\n- %1 (%2)").arg(refStr, first.translation);
+            previewText += QString("\n\n- %1 (%2)").arg(refStr, m_selectedVerses.first().translation);
         }
     }
 
@@ -567,21 +552,7 @@ QString ScriptureDialog::reference() const
         return m_searchEdit->text();
     }
 
-    const BibleVerse& first = m_selectedVerses.first();
-    const BibleVerse& last = m_selectedVerses.last();
-
-    if (m_selectedVerses.count() == 1) {
-        return first.reference();
-    } else if (first.book == last.book && first.chapter == last.chapter) {
-        return QString("%1 %2:%3-%4")
-            .arg(first.book).arg(first.chapter).arg(first.verse).arg(last.verse);
-    } else if (first.book == last.book) {
-        return QString("%1 %2:%3-%4:%5")
-            .arg(first.book).arg(first.chapter).arg(first.verse)
-            .arg(last.chapter).arg(last.verse);
-    } else {
-        return QString("%1 - %2").arg(first.reference(), last.reference());
-    }
+    return m_bible->referenceTo(m_selectedVerses);
 }
 
 QString ScriptureDialog::translation() const
@@ -649,24 +620,9 @@ QList<Slide> ScriptureDialog::createSlidesFromVerses() const
         QString combinedText = texts.join(" ");
 
         if (includeRef && !m_selectedVerses.isEmpty()) {
-            const BibleVerse& first = m_selectedVerses.first();
-            const BibleVerse& last = m_selectedVerses.last();
+            const QString refStr = m_bible->referenceTo(m_selectedVerses);
 
-            QString refStr;
-            if (m_selectedVerses.count() == 1) {
-                refStr = first.reference();
-            } else if (first.book == last.book && first.chapter == last.chapter) {
-                refStr = QString("%1 %2:%3-%4")
-                    .arg(first.book).arg(first.chapter).arg(first.verse).arg(last.verse);
-            } else if (first.book == last.book) {
-                refStr = QString("%1 %2:%3-%4:%5")
-                    .arg(first.book).arg(first.chapter).arg(first.verse)
-                    .arg(last.chapter).arg(last.verse);
-            } else {
-                refStr = QString("%1 - %2").arg(first.reference(), last.reference());
-            }
-
-            combinedText += QString("\n\n- %1 (%2)").arg(refStr, first.translation);
+            combinedText += QString("\n\n- %1 (%2)").arg(refStr, m_selectedVerses.first().translation);
         }
 
         Slide slide;
