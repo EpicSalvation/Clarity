@@ -4,6 +4,45 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2027-01-01 - Song Format, Slide Breaks, Other Resolutions
+
+### Summary
+A church sets the format of its songs once, a song can have slide breaks of its own, and slides look the same on every resolution.
+
+### Work Completed
+- **Scaling**: text, shadows, boxes and bands on the output (and NDI) follow the size of the screen. Before, 72 was 72 pixels everywhere: 10% of the height at 720p, 3.3% at 4K.
+- **Settings > Songs**: presets Large, Standard and Compact or custom values, font, title slide, section labels, and a preview. Add Song starts from it.
+- **Apply Song Format to All Songs** (Edit menu), with undo. Asks about songs with slides changed by hand.
+- **Slide breaks**: in the song editor, per section, by a checkbox, a button, Ctrl+Enter or typing `---`. Kept in the library and in saved presentations.
+- **Edit Song** in the Edit menu and the right-click menus opens the song at the verse being viewed.
+- Long sections are split evenly.
+
+### Technical Decisions
+- Presets are not for resolutions. With scaling those make no difference, and a presentation can move to another screen.
+- The foreground is laid out at 1080p and scaled as a whole, instead of each size being multiplied. Rounding can't move a line break that way.
+- On screens that aren't 16:9 the smaller factor is used, so lines break as in the preview.
+- Breaks are line numbers next to the lyrics. `---` in the lyrics would be shown by older versions.
+- Different breaks count as a changed song, so breaks fixed on one computer aren't lost on another.
+- Files of older versions keep their uneven splits until the format is applied.
+- New songs take the size from the settings, no longer from the slide before.
+
+### Testing
+- New `SongFormatTest`: rendering at 720p, 1080p, 1440p, 4K and 4:3, splitting, damaged values, old files, settings, applying with undo and hand-edited songs, the editor.
+- `ScreenOverrideTest` loads a font: its screen is 320 pixels wide, and the boxes drawn without one disappear when scaled.
+- Full suite, and screenshots in the dark and light theme.
+
+### Issues/Blockers
+- Presentations made for 4K or 720p with sizes adjusted by hand look different now.
+- Not tried with a real projector. New texts aren't translated. Scripture has no format settings.
+
+### Next Steps
+- Try it in a service.
+
+### Commit(s)
+Branch: `claude/song-format`
+
+---
+
 ## 2027-01-01 - UI Refresh, Step 3: Dialogs and Slide Editor
 
 ### Summary

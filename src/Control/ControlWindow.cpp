@@ -7,6 +7,7 @@
 #include "SettingsDialog.h"
 #include "SlideEditorDialog.h"
 #include "ScriptureInsertDialog.h"
+#include "SongEditorDialog.h"
 #include "SongLibraryDialog.h"
 #include "ThemeSelectorDialog.h"
 #include "Core/LogFile.h"
@@ -399,6 +400,11 @@ void ControlWindow::setupUI()
     m_editMenu->addSeparator();
     m_editSlideAction = m_editMenu->addAction(tr("&Edit Slide..."), QKeySequence("Ctrl+E"), this, &ControlWindow::onEditSlide);
     m_deleteSlideAction = m_editMenu->addAction(tr("&Delete Slide..."), QKeySequence::Delete, this, &ControlWindow::onDeleteSlide);
+    m_editMenu->addSeparator();
+
+    m_editSongAction = m_editMenu->addAction(tr("Edit S&ong..."), this, &ControlWindow::onEditSong);
+    m_songFormatAction = m_editMenu->addAction(tr("Apply Song &Format to All Songs"), this, &ControlWindow::onApplySongFormat);
+    connect(m_editMenu, &QMenu::aboutToShow, this, &ControlWindow::updateSongActions);
     m_editMenu->addSeparator();
 
     // These two are also in the right-click menu of the slides. Sharing them
@@ -1204,13 +1210,13 @@ int ControlWindow::textSizeForNewItem() const
     return size;
 }
 
-void ControlWindow::setNewItemStyle(PresentationItem* item, SlideStyle style)
+void ControlWindow::setNewItemStyle(PresentationItem* item, SlideStyle style, int standardSize)
 {
     item->setItemStyle(style);
-    if (style.fontSize != DEFAULT_FONT_SIZE) return;   // the user's choice
-    style.fontSize = SlidePreviewRenderer::fittingFontSize(item->cachedSlides(), DEFAULT_FONT_SIZE,
-                                                           SMALLEST_FITTED_SIZE);
-    if (style.fontSize != DEFAULT_FONT_SIZE)
+    if (style.fontSize != standardSize) return;   // the user's choice
+    style.fontSize = SlidePreviewRenderer::fittingFontSize(item->cachedSlides(), standardSize,
+                                                           qMin(SMALLEST_FITTED_SIZE, standardSize));
+    if (style.fontSize != standardSize)
         item->setItemStyle(style);
 }
 
@@ -2109,6 +2115,7 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
             QString labelSuffix = groupLabel.isEmpty() ? "" : " \"" + groupLabel + "\"";
 
             contextMenu.addSeparator();
+            contextMenu.addAction(m_editSongAction);
 
             QAction* dupSectionAction = contextMenu.addAction(tr("Duplicate Section%1").arg(labelSuffix));
             connect(dupSectionAction, &QAction::triggered, this, &ControlWindow::onDuplicateSection);
@@ -2141,6 +2148,7 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
 
     // The commands act on the selected slide. Selecting it doesn't show it.
     m_slideGridView->setCurrentIndex(index);
+    updateSongActions();
 
     contextMenu.exec(m_slideGridView->mapToGlobal(pos));
 }
@@ -2158,6 +2166,9 @@ void ControlWindow::onPlaylistContextMenu(const QPoint& pos)
     QAction* down = menu.addAction(tr("Move &Down") + "\tCtrl+Down", this, &ControlWindow::onMoveSlideDown);
     down->setEnabled(index.row() < m_itemListModel->rowCount() - 1);
     menu.addSeparator();
+    updateSongActions();
+    if (viewedSong())
+        menu.addAction(m_editSongAction);
     menu.addAction(tr("Apply &Theme..."), this, &ControlWindow::onApplyThemeToGroup);
     menu.addAction(tr("&Auto-Advance..."), this, &ControlWindow::onSetGroupAutoAdvance);
     menu.addSeparator();
@@ -2953,10 +2964,11 @@ void ControlWindow::onInsertSong()
         dialog.setDefaultStyle(
             currentSlide.backgroundColor(),
             currentSlide.textColor(),
-            currentSlide.fontFamily(),
-            textSizeForNewItem()
+            currentSlide.fontFamily()
         );
     }
+    const SongFormat format = m_settingsManager->songFormat();
+    dialog.setFormat(format);
 
     if (dialog.exec() == QDialog::Accepted) {
         int songId = dialog.selectedSongId();
@@ -2973,12 +2985,12 @@ void ControlWindow::onInsertSong()
         // Create a SongItem with the selected song
         SongItem* songItem = new SongItem(songId, m_songLibrary);
         songItem->setSettingsManager(m_settingsManager);
-        songItem->setIncludeTitleSlide(true);
+        songItem->setIncludeTitleSlide(dialog.includeTitleSlide());
         songItem->setIncludeSectionLabels(dialog.includeSectionLabels());
         songItem->setMaxLinesPerSlide(dialog.maxLinesPerSlide());
 
         // Apply custom style if set
-        setNewItemStyle(songItem, dialog.slideStyle());
+        setNewItemStyle(songItem, dialog.slideStyle(), format.fontSize);
 
         // Calculate insertion position - after the item being viewed
         const int insertItemIndex = newItemIndex();
@@ -2990,6 +3002,102 @@ void ControlWindow::onInsertSong()
 
         qDebug() << "Inserted song item:" << songItem->displayName();
     }
+}
+
+SongItem* ControlWindow::viewedSong() const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return nullptr;
+    return qobject_cast<SongItem*>(presentation->itemAt(presentation->viewedItemIndex()));
+}
+
+void ControlWindow::updateSongActions()
+{
+    const SongItem* song = viewedSong();
+    m_editSongAction->setEnabled(song && song->isInLibrary());
+
+    bool hasSongs = false;
+    Presentation* presentation = m_presentationModel->presentation();
+    for (int i = 0; m_hasPresentation && presentation && i < presentation->itemCount(); ++i)
+        hasSongs |= qobject_cast<SongItem*>(presentation->itemAt(i)) != nullptr;
+    m_songFormatAction->setEnabled(hasSongs);
+}
+
+void ControlWindow::onEditSong()
+{
+    const SongItem* item = viewedSong();
+    if (!item || !item->isInLibrary()) return;
+
+    // Open it at the verse being viewed
+    Presentation* presentation = m_presentationModel->presentation();
+    const int viewed = presentation->viewedSlideIndex();
+    int slideInItem = 0;
+    while (viewed - slideInItem > 0
+           && m_itemListModel->itemIndexForSlide(viewed - slideInItem - 1) == presentation->viewedItemIndex())
+        ++slideInItem;
+    const int position = item->sectionOrderIndexForSlide(slideInItem);
+
+    const int id = item->songId();   // the item may be gone when the dialog closes
+    SongEditorDialog editor(this);
+    editor.setWindowTitle(tr("Edit Song"));
+    editor.setSong(m_songLibrary->getSong(id));
+    if (position >= 0)
+        editor.selectSection(item->sectionOrder().value(position));
+    if (editor.exec() != QDialog::Accepted) return;
+
+    m_songLibrary->updateSong(id, editor.song());   // the slides follow by themselves
+    m_songLibrary->saveLibrary();
+    m_slideDelegate->invalidateCache();
+}
+
+void ControlWindow::onApplySongFormat()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return;
+
+    QList<SongItem*> songs;
+    QStringList edited;
+    for (int i = 0; i < presentation->itemCount(); ++i) {
+        if (auto* song = qobject_cast<SongItem*>(presentation->itemAt(i))) {
+            songs << song;
+            if (song->hasSlideEdits())
+                edited << song->displayName();
+        }
+    }
+    if (songs.isEmpty()) return;
+
+    if (!edited.isEmpty()) {
+        // A split elsewhere leaves no slide for an edited text to belong to
+        QMessageBox box(QMessageBox::Question, tr("Apply Song Format"),
+                        tr("You changed single slides of these songs:\n\n%1\n\n"
+                           "Applying the format can undo those changes.").arg(edited.join('\n')),
+                        QMessageBox::NoButton, this);
+        QPushButton* leave = box.addButton(tr("Leave These Songs"), QMessageBox::AcceptRole);
+        QPushButton* all = box.addButton(tr("Change Them Too"), QMessageBox::DestructiveRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(leave);
+        box.exec();
+        if (box.clickedButton() == leave)
+            songs.removeIf([](SongItem* song) { return song->hasSlideEdits(); });
+        else if (box.clickedButton() != all)
+            return;
+        if (songs.isEmpty()) return;
+    }
+
+    saveUndoSnapshot(tr("Apply Song Format"));
+    const SongFormat format = m_settingsManager->songFormat();
+    for (SongItem* song : std::as_const(songs)) {
+        song->setIncludeTitleSlide(format.titleSlide);
+        song->setIncludeSectionLabels(format.sectionLabels);
+        song->setMaxLinesPerSlide(format.maxLines);
+        SlideStyle style = song->itemStyle();   // colors and background stay
+        style.fontSize = format.fontSize;
+        if (!format.fontFamily.isEmpty())
+            style.fontFamily = format.fontFamily;
+        setNewItemStyle(song, style, format.fontSize);
+    }
+    m_slideDelegate->invalidateCache();
+    markDirty();
 }
 
 void ControlWindow::onInsertSlideGroup()

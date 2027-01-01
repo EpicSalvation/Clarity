@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SettingsDialog.h"
+#include "Core/SlidePreviewRenderer.h"
+#include "Core/Song.h"
 #include "VerticalScrollArea.h"
 #include "TourOverlay.h"
 #include "AppStyle.h"
@@ -14,6 +16,7 @@
 #include <QAbstractSpinBox>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
@@ -146,6 +149,7 @@ void SettingsDialog::setupUI()
     // Add categories
     m_categoryList->addItem(tr("General"));
     m_categoryList->addItem(tr("Display"));
+    m_categoryList->addItem(tr("Songs"));
     m_categoryList->addItem(tr("Bible"));
     m_categoryList->addItem(tr("Copyright"));
     m_categoryList->addItem(tr("Remote Control"));
@@ -162,6 +166,7 @@ void SettingsDialog::setupUI()
     // Create settings pages (order must match category list order)
     createGeneralPage();
     createDisplayPage();
+    createSongsPage();
     createBiblePage();
     createCopyrightPage();
     createRemoteControlPage();
@@ -808,6 +813,139 @@ void SettingsDialog::createCopyrightPage()
     m_pageStack->addWidget(scrollArea);
 }
 
+namespace {
+struct SongPreset {
+    const char* name;
+    int fontSize;
+    int maxLines;
+};
+const SongPreset SONG_PRESETS[] = {
+    {QT_TRANSLATE_NOOP("Clarity::SettingsDialog", "Large (big room or small screen)"), 96, 2},
+    {QT_TRANSLATE_NOOP("Clarity::SettingsDialog", "Standard"), DEFAULT_FONT_SIZE, 4},
+    {QT_TRANSLATE_NOOP("Clarity::SettingsDialog", "Compact (more words at once)"), 56, 6},
+};
+} // namespace
+
+void SettingsDialog::createSongsPage()
+{
+    QWidget* page = new QWidget(this);
+    QVBoxLayout* pageLayout = new QVBoxLayout(page);
+
+    QGroupBox* formatGroup = new QGroupBox(tr("Song Format"), page);
+    QFormLayout* layout = new QFormLayout(formatGroup);
+
+    m_songPresetCombo = new QComboBox(formatGroup);
+    m_songPresetCombo->setObjectName("songPreset");
+    for (const SongPreset& preset : SONG_PRESETS)
+        m_songPresetCombo->addItem(tr(preset.name));
+    m_songPresetCombo->addItem(tr("Custom"));
+    layout->addRow(tr("Preset:"), m_songPresetCombo);
+
+    m_songFontSizeSpinBox = new QSpinBox(formatGroup);
+    m_songFontSizeSpinBox->setObjectName("songFontSize");
+    m_songFontSizeSpinBox->setRange(SongFormat::MIN_FONT_SIZE, SongFormat::MAX_FONT_SIZE);
+    m_songFontSizeSpinBox->setSuffix(tr(" pt"));
+    layout->addRow(tr("Text Size:"), m_songFontSizeSpinBox);
+
+    m_songMaxLinesSpinBox = new QSpinBox(formatGroup);
+    m_songMaxLinesSpinBox->setObjectName("songMaxLines");
+    m_songMaxLinesSpinBox->setRange(0, SongFormat::MAX_LINES);
+    m_songMaxLinesSpinBox->setSpecialValueText(tr("No limit"));
+    layout->addRow(tr("Lines per Slide:"), m_songMaxLinesSpinBox);
+
+    m_songFontCombo = new QComboBox(formatGroup);
+    m_songFontCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_songFontCombo->setMinimumContentsLength(24);
+    m_songFontCombo->addItem(tr("Same as the presentation"), QString());
+    for (const QString& family : QFontDatabase::families())
+        if (!QFontDatabase::isPrivateFamily(family))
+            m_songFontCombo->addItem(family, family);
+    layout->addRow(tr("Font:"), m_songFontCombo);
+
+    m_songTitleSlideCheckBox = new QCheckBox(tr("Start with a title slide"), formatGroup);
+    layout->addRow(m_songTitleSlideCheckBox);
+    m_songLabelsCheckBox = new QCheckBox(tr("Show section labels (Verse 1, Chorus, etc.)"), formatGroup);
+    layout->addRow(m_songLabelsCheckBox);
+
+    m_songPreviewLabel = new QLabel(formatGroup);
+    m_songPreviewLabel->setObjectName("songPreview");
+    layout->addRow(m_songPreviewLabel);
+    m_songPreviewText = new QLabel(formatGroup);
+    layout->addRow(m_songPreviewText);
+
+    QLabel* helpLabel = new QLabel(
+        tr("Used for every song you add. Slides look the same on every screen, whatever its resolution. "
+           "Text that doesn't fit gets smaller.\n\n"
+           "To split a song differently, set its slide breaks in the song editor. To change songs that are already in "
+           "a presentation, choose Edit > Apply Song Format to All Songs."),
+        formatGroup);
+    helpLabel->setWordWrap(true);
+    helpLabel->setStyleSheet(AppStyle::helpLabelStyle());
+    layout->addRow(helpLabel);
+
+    connect(m_songPresetCombo, &QComboBox::activated, this, [this](int index) {
+        if (index < int(std::size(SONG_PRESETS))) {
+            m_songFontSizeSpinBox->setValue(SONG_PRESETS[index].fontSize);
+            m_songMaxLinesSpinBox->setValue(SONG_PRESETS[index].maxLines);
+        } else {
+            m_songFontSizeSpinBox->setFocus();
+        }
+    });
+    connect(m_songFontSizeSpinBox, &QSpinBox::valueChanged, this, &SettingsDialog::showSongFormat);
+    connect(m_songMaxLinesSpinBox, &QSpinBox::valueChanged, this, &SettingsDialog::showSongFormat);
+    connect(m_songFontCombo, &QComboBox::currentIndexChanged, this, &SettingsDialog::showSongFormat);
+    connect(m_songLabelsCheckBox, &QCheckBox::toggled, this, &SettingsDialog::showSongFormat);
+
+    pageLayout->addWidget(formatGroup);
+    pageLayout->addStretch();
+
+    auto* scrollArea = new VerticalScrollArea(this);
+    scrollArea->setWidget(page);
+    m_pageStack->addWidget(scrollArea);
+}
+
+SongFormat SettingsDialog::shownSongFormat() const
+{
+    SongFormat format;
+    format.fontFamily = m_songFontCombo->currentData().toString();
+    format.fontSize = m_songFontSizeSpinBox->value();
+    format.maxLines = m_songMaxLinesSpinBox->value();
+    format.sectionLabels = m_songLabelsCheckBox->isChecked();
+    format.titleSlide = m_songTitleSlideCheckBox->isChecked();
+    return format;
+}
+
+void SettingsDialog::showSongFormat()
+{
+    const SongFormat format = shownSongFormat();
+    int preset = 0;
+    while (preset < int(std::size(SONG_PRESETS))
+           && (SONG_PRESETS[preset].fontSize != format.fontSize || SONG_PRESETS[preset].maxLines != format.maxLines))
+        ++preset;
+    m_songPresetCombo->setCurrentIndex(preset);
+
+    // Public domain
+    Song song;
+    song.setSections({{"verse", tr("Verse 1"),
+                       "Holy, holy, holy!\nLord God Almighty!\nEarly in the morning\n"
+                       "our song shall rise to Thee;\nHoly, holy, holy,\nmerciful and mighty!\n"
+                       "God in three Persons,\nblessed Trinity!"}});
+    SlideStyle style;
+    if (!format.fontFamily.isEmpty())
+        style.fontFamily = format.fontFamily;
+    style.fontSize = format.fontSize;
+    QList<Slide> slides = song.toSlides(style, false, format.sectionLabels, format.maxLines);
+    style.fontSize = SlidePreviewRenderer::fittingFontSize(slides, format.fontSize, qMin(48, format.fontSize));
+    slides = song.toSlides(style, false, format.sectionLabels, format.maxLines);
+
+    SlidePreviewRenderer::RenderOptions options;
+    options.devicePixelRatio = devicePixelRatioF();
+    m_songPreviewLabel->setPixmap(SlidePreviewRenderer::render(slides.first(), QSize(320, 180), options));
+    m_songPreviewText->setText(slides.count() == 1
+        ? tr("A verse of 8 lines takes 1 slide")
+        : tr("A verse of 8 lines takes %1 slides").arg(slides.count()));
+}
+
 void SettingsDialog::refreshTranslationsList()
 {
     if (!m_translationsListWidget) {
@@ -995,6 +1133,17 @@ void SettingsDialog::loadSettings()
     updateColorButtonStyle(m_redLetterColorButton, m_redLetterColor);
     m_redLetterColorButton->setEnabled(m_settingsManager->redLettersEnabled());
 
+    // Load song format
+    const SongFormat songFormat = m_settingsManager->songFormat();
+    if (m_songFontCombo->findData(songFormat.fontFamily) < 0)   // not installed here
+        m_songFontCombo->addItem(songFormat.fontFamily, songFormat.fontFamily);
+    m_songFontCombo->setCurrentIndex(m_songFontCombo->findData(songFormat.fontFamily));
+    m_songFontSizeSpinBox->setValue(songFormat.fontSize);
+    m_songMaxLinesSpinBox->setValue(songFormat.maxLines);
+    m_songLabelsCheckBox->setChecked(songFormat.sectionLabels);
+    m_songTitleSlideCheckBox->setChecked(songFormat.titleSlide);
+    showSongFormat();
+
     // Load Copyright & CCLI settings
     m_ccliLicenseNumberEdit->setText(m_settingsManager->ccliLicenseNumber());
     m_showCcliOnTitleSlidesCheckBox->setChecked(m_settingsManager->showCcliOnTitleSlides());
@@ -1081,6 +1230,8 @@ void SettingsDialog::saveSettings()
     // Save red letter settings
     m_settingsManager->setRedLettersEnabled(m_redLettersEnabledCheckBox->isChecked());
     m_settingsManager->setRedLetterColor(m_redLetterColor.name());
+
+    m_settingsManager->setSongFormat(shownSongFormat());
 
     // Save Copyright & CCLI settings
     m_settingsManager->setCcliLicenseNumber(m_ccliLicenseNumberEdit->text().trimmed());
@@ -1179,7 +1330,7 @@ void SettingsDialog::showEvent(QShowEvent* event)
 void SettingsDialog::startSettingsTour()
 {
     // Category indices match the order in setupUI:
-    //   0 = General, 1 = Display, 2 = Bible, 3 = Copyright, 4 = Remote Control
+    //   0 = General, 1 = Display, 2 = Songs, 3 = Bible, 4 = Copyright, 5 = Remote Control
     QList<TourOverlay::Step> steps;
 
     steps.append({
@@ -1198,16 +1349,23 @@ void SettingsDialog::startSettingsTour()
 
     steps.append({
         m_pageStack,
+        tr("Song Format"),
+        tr("Choose the text size and the number of lines on a slide once. Every song you add will use them."),
+        [this]() { m_categoryList->setCurrentRow(2); }
+    });
+
+    steps.append({
+        m_pageStack,
         tr("Bible Settings"),
         tr("Import Bible translations and choose your preferred version for scripture slides. Red-letter edition and scripture reference position are also configured here."),
-        [this]() { m_categoryList->setCurrentRow(2); }
+        [this]() { m_categoryList->setCurrentRow(3); }
     });
 
     steps.append({
         m_pageStack,
         tr("Remote Control"),
         tr("Enable the built-in web remote to control slides from your phone or tablet over your local network. No extra software needed."),
-        [this]() { m_categoryList->setCurrentRow(4); }
+        [this]() { m_categoryList->setCurrentRow(5); }
     });
 
     steps.append({

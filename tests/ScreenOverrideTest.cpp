@@ -20,6 +20,7 @@
 #include "TestSupport.h"
 
 #include <QApplication>
+#include <QFontDatabase>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickView>
@@ -51,7 +52,12 @@ public:
         next();
     }
 
-    static Slide slide(const QString& text) { return Slide(text, Qt::blue, Qt::white); }
+    static Slide slide(const QString& text)
+    {
+        Slide slide(text, Qt::blue, Qt::white);
+        slide.setFontSize(200);   // the screen is small, and text is scaled to it
+        return slide;
+    }
     void addSlide(const Slide& slide) { control.findChild<PresentationModel*>()->addSlide(slide); }
 
     void press(const char* slot)
@@ -149,6 +155,13 @@ class ScreenOverrideTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+#ifdef Q_OS_WIN
+        // Without a font, letters are boxes with lines too thin for a small screen
+        QVERIFY(QFontDatabase::addApplicationFont(qEnvironmentVariable("SystemRoot") + "/Fonts/arial.ttf") >= 0);
+#endif
+    }
     void init() { wipeStorage(); }
 
     // Pins down what each one looks like; the other tests compare with this

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "SongFormat.h"
 #include <QObject>
 #include <QSettings>
 #include <QString>
@@ -126,6 +127,9 @@ public:
     void setDefaultEventName(const QString& name);
 
     // Copyright & CCLI display settings
+    SongFormat songFormat() const;             // For new songs
+    void setSongFormat(const SongFormat& format);
+
     bool showCcliOnTitleSlides() const;        // Show CCLI song# and license# on song title slides
     void setShowCcliOnTitleSlides(bool enabled);
 

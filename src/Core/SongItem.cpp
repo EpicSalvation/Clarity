@@ -101,7 +101,8 @@ QList<Slide> SongItem::generateSlides() const
     QList<int> order = sectionOrder();
     for (int orderPos = 0; orderPos < order.count(); ++orderPos) {
         int sectionIdx = order[orderPos];
-        QList<Slide> sectionSlides = s.sectionToSlides(sectionIdx, style, m_includeSectionLabels, m_maxLinesPerSlide);
+        QList<Slide> sectionSlides = s.sectionToSlides(sectionIdx, style, m_includeSectionLabels,
+                                                       m_maxLinesPerSlide, m_splitEvenly);
         // Override groupIndex to reflect the order position (not the source section index)
         for (Slide& slide : sectionSlides) {
             slide.setGroupIndex(orderPos);
@@ -217,8 +218,9 @@ void SongItem::setSettingsManager(SettingsManager* settings)
 
 void SongItem::setMaxLinesPerSlide(int maxLines)
 {
-    if (m_maxLinesPerSlide != maxLines) {
+    if (m_maxLinesPerSlide != maxLines || !m_splitEvenly) {
         m_maxLinesPerSlide = maxLines;
+        m_splitEvenly = true;
         invalidateSlideCache();
         emit itemChanged();
     }
@@ -267,7 +269,8 @@ int SongItem::sectionOrderIndexForSlide(int slideInItem) const
     int slidesSoFar = 0;
     for (int orderPos = 0; orderPos < order.count(); ++orderPos) {
         int sectionIdx = order[orderPos];
-        QList<Slide> sectionSlides = s.sectionToSlides(sectionIdx, style, m_includeSectionLabels, m_maxLinesPerSlide);
+        QList<Slide> sectionSlides = s.sectionToSlides(sectionIdx, style, m_includeSectionLabels,
+                                                       m_maxLinesPerSlide, m_splitEvenly);
         slidesSoFar += sectionSlides.count();
         if (slideOffset < slidesSoFar) {
             return orderPos;
@@ -387,6 +390,7 @@ QJsonObject SongItem::toJson() const
     json["includeTitleSlide"] = m_includeTitleSlide;
     json["includeSectionLabels"] = m_includeSectionLabels;
     json["maxLinesPerSlide"] = m_maxLinesPerSlide;
+    json["splitEvenly"] = m_splitEvenly;
 
     if (m_hasCustomSectionOrder && !m_sectionOrder.isEmpty()) {
         QJsonArray orderArray;
@@ -418,6 +422,8 @@ SongItem* SongItem::fromJson(const QJsonObject& json, SongLibrary* library, Sett
     item->m_includeTitleSlide = json["includeTitleSlide"].toBool(true);
     item->m_includeSectionLabels = json["includeSectionLabels"].toBool(false);
     item->m_maxLinesPerSlide = json["maxLinesPerSlide"].toInt(0);
+    // Files of older versions must keep their slides
+    item->m_splitEvenly = json["splitEvenly"].toBool(false);
     item->m_settingsManager = settings;
 
     // Restore custom section order

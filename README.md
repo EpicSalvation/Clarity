@@ -62,6 +62,9 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Drag & drop** import support
 - **Search** by title, author, lyrics, or CCLI number; Enter adds the first match
 - **Song library window** (View menu) to import, create, edit and delete songs
+- **One format for all songs** (Settings > Songs): text size, lines per slide, font, with presets
+- **Slide breaks of its own** for a song that doesn't make sense when split at the usual number of lines, kept in the library
+- **Same look on every screen**: slides are scaled to 720p, Full HD, 4K and anything between
 - **Usage tracking** for CCLI reporting: a song counts once per service, after its lyrics were on the output or livestream for 10 seconds
 - **CCLI Report generator** with date range filtering and CSV/text export
 - **SongSelect search** opens browser search on Google or SongSelect directly

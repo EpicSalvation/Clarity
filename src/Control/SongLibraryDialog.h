@@ -6,6 +6,7 @@
 #include "Core/Song.h"
 #include "Core/SongLibrary.h"
 #include "Core/Slide.h"
+#include "Core/SongFormat.h"
 #include <QDialog>
 #include <QGroupBox>
 #include <QLineEdit>
@@ -65,6 +66,8 @@ public:
      */
     bool includeSectionLabels() const;
 
+    bool includeTitleSlide() const;
+
     /**
      * @brief Get the maximum lines per slide setting
      */
@@ -79,7 +82,10 @@ public:
      * @brief Set default slide style for generated slides
      */
     void setDefaultStyle(const QColor& bgColor, const QColor& textColor,
-                         const QString& fontFamily, int fontSize);
+                         const QString& fontFamily);
+
+    /// What the options start with. The user can change them for this song.
+    void setFormat(const SongFormat& format);
 
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
@@ -149,6 +155,7 @@ private:
 
     // Insert options
     QCheckBox* m_includeLabelCheck;
+    QCheckBox* m_includeTitleCheck;
     QSpinBox* m_fontSizeSpinBox;
     QSpinBox* m_maxLinesSpinBox;
 
@@ -163,7 +170,6 @@ private:
     QColor m_backgroundColor;
     QColor m_textColor;
     QString m_fontFamily;
-    int m_fontSize;
 };
 
 } // namespace Clarity

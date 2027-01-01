@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Core/SettingsManager.h"
+#include "Core/SongFormat.h"
 #include <QDialog>
 #include <QListWidget>
 #include <QStackedWidget>
@@ -86,6 +87,9 @@ private:
     void createRemoteControlPage();
     void createBiblePage();
     void createCopyrightPage();
+    void createSongsPage();
+    SongFormat shownSongFormat() const;
+    void showSongFormat();   ///< Updates the preset and the preview
     void loadSettings();
     void saveSettings();
     void updateColorButtonStyle(QPushButton* button, const QColor& color);
@@ -153,6 +157,16 @@ private:
     QCheckBox* m_redLettersEnabledCheckBox;
     QPushButton* m_redLetterColorButton;
     QColor m_redLetterColor;
+
+    // Song format
+    QComboBox* m_songPresetCombo;
+    QSpinBox* m_songFontSizeSpinBox;
+    QSpinBox* m_songMaxLinesSpinBox;
+    QComboBox* m_songFontCombo;
+    QCheckBox* m_songLabelsCheckBox;
+    QCheckBox* m_songTitleSlideCheckBox;
+    QLabel* m_songPreviewLabel;
+    QLabel* m_songPreviewText;
 
     // Copyright & CCLI settings
     QLineEdit* m_ccliLicenseNumberEdit;

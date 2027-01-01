@@ -760,6 +760,30 @@ void SettingsManager::resetToDefaults()
     emit slidePreviewWidthChanged(DEFAULT_PREVIEW_WIDTH);
 }
 
+SongFormat SettingsManager::songFormat() const
+{
+    SongFormat format;
+    format.fontFamily = m_settings->value("Songs/FontFamily").toString();
+    format.fontSize = readInt(m_settings, "Songs/FontSize", format.fontSize,
+                              SongFormat::MIN_FONT_SIZE, SongFormat::MAX_FONT_SIZE);
+    format.maxLines = readInt(m_settings, "Songs/MaxLines", format.maxLines, 0, SongFormat::MAX_LINES);
+    format.sectionLabels = m_settings->value("Songs/SectionLabels", format.sectionLabels).toBool();
+    format.titleSlide = m_settings->value("Songs/TitleSlide", format.titleSlide).toBool();
+    return format;
+}
+
+void SettingsManager::setSongFormat(const SongFormat& format)
+{
+    if (format == songFormat())
+        return;
+    m_settings->setValue("Songs/FontFamily", format.fontFamily);
+    m_settings->setValue("Songs/FontSize", format.fontSize);
+    m_settings->setValue("Songs/MaxLines", format.maxLines);
+    m_settings->setValue("Songs/SectionLabels", format.sectionLabels);
+    m_settings->setValue("Songs/TitleSlide", format.titleSlide);
+    m_settings->sync();
+}
+
 QString SettingsManager::themeMode() const
 {
     return readChoice(m_settings, "UI/ThemeMode", "system", THEME_MODES);
