@@ -135,6 +135,10 @@ public:
      */
     Slide resolvedSlideAt(int flatIndex) const;
 
+    /// The slides of an item for a slide group that takes its place. They look
+    /// the same there, in any order.
+    QList<Slide> slidesForGroup(int itemIndex) const;
+
     /**
      * @brief Check if a virtual copyright slide should be appended
      *

@@ -68,6 +68,7 @@ void SlideGridView::dragMoveEvent(QDragMoveEvent* event)
         event->acceptProposedAction();
     } else {
         event->ignore();
+        insertionIdx = -1;   // no line where it can't be dropped
     }
 
     if (m_dropIndicatorIndex != insertionIdx) {
@@ -205,6 +206,7 @@ int SlideGridView::insertionIndexAt(const QPoint& pos) const
     // Collect the visual rects of all items
     int bestIndex = count;  // Default: after the last item
     int bestDistance = INT_MAX;
+    int bestRowDistance = INT_MAX;   // vertical; 0 if the cursor is in the row
 
     for (int i = 0; i < count; i++) {
         QRect rect = visualRect(model()->index(i, 0));
@@ -212,11 +214,13 @@ int SlideGridView::insertionIndexAt(const QPoint& pos) const
             continue;
         }
 
-        // Check if cursor is in this item's row (vertically overlapping)
-        if (pos.y() >= rect.top() && pos.y() <= rect.bottom()) {
-            // Cursor is in this row — compare X position against item center
-            int centerX = rect.center().x();
-
+        // Between two rows, the nearer one counts
+        const int rowDistance = qMax(0, qMax(rect.top() - pos.y(), pos.y() - rect.bottom()));
+        if (rowDistance < bestRowDistance) {
+            bestRowDistance = rowDistance;
+            bestDistance = INT_MAX;
+        }
+        if (rowDistance == bestRowDistance) {
             // Distance to the left edge (inserting before this item)
             int distLeft = qAbs(pos.x() - rect.left());
             if (distLeft < bestDistance) {
@@ -234,15 +238,9 @@ int SlideGridView::insertionIndexAt(const QPoint& pos) const
     }
 
     // If cursor is below all items, insert at the end
-    if (bestDistance == INT_MAX) {
-        // Check if cursor is below the last row
-        QRect lastRect = visualRect(model()->index(count - 1, 0));
-        if (lastRect.isValid() && pos.y() > lastRect.bottom()) {
-            return count;
-        }
-        // Above all items — insert at beginning
-        return 0;
-    }
+    const QRect lastRect = visualRect(model()->index(count - 1, 0));
+    if (lastRect.isValid() && pos.y() > lastRect.bottom())
+        return count;
 
     return bestIndex;
 }

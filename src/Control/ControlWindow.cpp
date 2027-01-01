@@ -3646,8 +3646,6 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    saveUndoSnapshot(tr("Set Background"));
-
     // Prepare the background data based on media type
     Slide::BackgroundType bgType;
     QByteArray imageData;
@@ -3668,6 +3666,8 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
         }
     }
 
+    saveUndoSnapshot(tr("Set Background"));
+
     // Helper lambda to apply the background to a single Slide object
     auto applyBackground = [&](Slide& slide) {
         slide.setBackgroundType(bgType);
@@ -3678,6 +3678,7 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
             slide.setBackgroundVideoPath(path);
             slide.setVideoLoop(true);
         }
+        slide.setHasExplicitBackground(true);   // not the one of the slide before
     };
 
     if (!applyToGroup) {
@@ -3691,27 +3692,9 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
         if (qobject_cast<SongItem*>(item) || qobject_cast<ScriptureItem*>(item)) {
             // For SongItem/ScriptureItem, use per-slide style override
             // (same pattern as onApplyThemeToSlide)
-            Slide refSlide = m_presentationModel->getSlide(flatIndex);
-            SlideStyle style;
-            style.backgroundColor = refSlide.backgroundColor();
-            style.textColor = refSlide.textColor();
-            style.fontFamily = refSlide.fontFamily();
-            style.fontSize = refSlide.fontSize();
-            style.backgroundType = bgType;
-            style.gradientStops = refSlide.gradientStops();
-            style.gradientType = refSlide.gradientType();
-            style.gradientAngle = refSlide.gradientAngle();
-            style.radialCenterX = refSlide.radialCenterX();
-            style.radialCenterY = refSlide.radialCenterY();
-            style.radialRadius = refSlide.radialRadius();
-            if (bgType == Slide::Image) {
-                style.backgroundImagePath = path;
-                style.backgroundImageData = imageData;
-            } else {
-                style.backgroundVideoPath = path;
-                style.videoLoop = true;
-            }
-            item->setSlideStyleOverride(pos.slideInItem, style);
+            Slide slide = m_presentationModel->getSlide(flatIndex);
+            applyBackground(slide);
+            item->setSlideStyleOverride(pos.slideInItem, SlideStyle::fromSlide(slide));
         } else {
             // For SlideGroupItem/CustomSlideItem, update the slide directly
             Slide slide = m_presentationModel->getSlide(flatIndex);
@@ -3744,27 +3727,9 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
             groupItem->invalidateSlideCache();
         } else {
             // For SongItem/ScriptureItem, update the item style so regenerated slides get the background
-            SlideStyle style;
-            Slide refSlide = m_presentationModel->getSlide(flatIndex);
-            style.backgroundColor = refSlide.backgroundColor();
-            style.textColor = refSlide.textColor();
-            style.fontFamily = refSlide.fontFamily();
-            style.fontSize = refSlide.fontSize();
-            style.backgroundType = bgType;
-            style.gradientStops = refSlide.gradientStops();
-            style.gradientType = refSlide.gradientType();
-            style.gradientAngle = refSlide.gradientAngle();
-            style.radialCenterX = refSlide.radialCenterX();
-            style.radialCenterY = refSlide.radialCenterY();
-            style.radialRadius = refSlide.radialRadius();
-            if (bgType == Slide::Image) {
-                style.backgroundImagePath = path;
-                style.backgroundImageData = imageData;
-            } else {
-                style.backgroundVideoPath = path;
-                style.videoLoop = true;
-            }
-            item->setItemStyle(style);
+            Slide slide = m_presentationModel->getSlide(flatIndex);
+            applyBackground(slide);
+            item->setItemStyle(SlideStyle::fromSlide(slide));
         }
 
         // Invalidate caches and emit dataChanged for all slides in the item

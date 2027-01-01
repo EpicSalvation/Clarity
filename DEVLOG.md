@@ -4,6 +4,41 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Dragging Tests
+
+### Summary
+Tests of dragging slides, song sections, playlist items, pictures and song files. Moving to the right place worked in both directions. What went wrong was around it: undo steps that did nothing, slides that changed their look, and places where nothing could be dropped.
+
+### Work Completed
+- **Undo:** a slide or item let go where it was, or where it can't go, added an undo step that did nothing and made redo impossible. So did a picture that couldn't be read.
+- **Copyright slide:** with one shown, nothing could be dragged to the end of the last item.
+- **Between two rows** of the grid, a slide landed at the very start. The nearer row counts now.
+- **Scripture:** a verse dragged to the front took the background of the item before, because only the first verse had its own. A theme chosen for scripture in the settings was lost for the whole passage.
+- **Pictures and videos onto slides:** no effect on single slides and groups that take the background of the slide before. On songs, scripture and, with the right mouse button, single slides, they reset the text shadow and the overlay.
+- **Song files:** the program they were dragged from, usually the Explorer, was frozen while Clarity showed its import dialogs. They open after the drop now.
+- The title slide of a song no longer looks as if it could be moved, and the insertion line only appears where a drop is possible.
+
+### Technical Decisions
+- `PresentationModel::slideDrop()` decides for both `canDropMimeData()` and `dropMimeData()`, which disagreed before. It counts the gaps within the item instead of looking at the slides around the target.
+- `aboutToMutate()` is emitted only when it is certain that something changes.
+
+### Testing
+- New `DragTest`. Grid drops go through the real widget events. Playlist drops are tested at the model, because Qt only accepts them from a real drag, which can't be simulated. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Not tried with a real mouse.
+- The grid doesn't scroll while dragging, so a slide can't be dragged to a place that isn't visible.
+- "Clone format" to a whole song doesn't copy the shadow and overlay. Seen in the code, not tested yet.
+
+### Next Steps
+- Tests of settings and dialogs.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Media and Theme Tests
 
 ### Summary

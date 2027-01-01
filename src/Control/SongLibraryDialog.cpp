@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QSizePolicy>
 #include <QMimeData>
+#include <QTimer>
 #include <QUrl>
 #include <QDate>
 #include <QDebug>
@@ -733,7 +734,9 @@ void SongLibraryDialog::dropEvent(QDropEvent* event)
 
     if (!filePaths.isEmpty()) {
         event->acceptProposedAction();
-        importFiles(filePaths);
+        // Afterwards, because the program the files come from waits for the end
+        // of the drop, and the import shows dialogs
+        QTimer::singleShot(0, this, [this, filePaths] { importFiles(filePaths); });
     }
 }
 

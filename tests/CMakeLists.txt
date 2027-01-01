@@ -136,6 +136,13 @@ target_compile_definitions(MediaThemeTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME MediaTheme COMMAND MediaThemeTest)
 
+# Dragging slides, playlist items, pictures and song files.
+add_executable(DragTest DragTest.cpp TestSupport.h)
+target_link_libraries(DragTest PRIVATE ClarityControlForTests)
+target_compile_definitions(DragTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME Drag COMMAND DragTest)
+
 # The server of the phone remote, its web page and the QR code. It stores
 # nothing, and uses a port of its own.
 find_package(Qt6 REQUIRED COMPONENTS Qml)
@@ -161,7 +168,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
