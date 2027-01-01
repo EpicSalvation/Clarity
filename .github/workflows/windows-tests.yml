@@ -1,0 +1,78 @@
+name: Windows tests
+
+# Builds Clarity on Windows, like it is developed and released, and runs all
+# automated tests. Without this, a change is only tested if somebody remembers
+# to do it on their own computer.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the running check of the same branch pointless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned so that a new Qt release can't break the build by itself. It must be
+  # 6.10 or later: SlideFilterProxyModel uses endFilterChange().
+  QT_VERSION: 6.10.2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore Qt from cache
+        id: qt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: C:/Qt
+          key: qt-mingw-${{ runner.os }}-${{ env.QT_VERSION }}
+
+      # aqtinstall downloads the official Qt binaries without a Qt account. The
+      # compiler is the one that Qt was built with; the runner's own is another.
+      - name: Download Qt and its compiler
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          pipx install aqtinstall==3.3.0
+          aqt install-qt windows desktop "$QT_VERSION" win64_mingw \
+              -m qtmultimedia qtwebsockets --outputdir C:/Qt
+          aqt install-tool windows desktop tools_mingw1310 --outputdir C:/Qt
+
+      # Saved right away, so that it is there for the next try if a test fails
+      - name: Save Qt to cache
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: C:/Qt
+          key: ${{ steps.qt-cache.outputs.cache-primary-key }}
+
+      # Tests find the Qt libraries through PATH
+      - name: Use this Qt and compiler
+        run: |
+          echo "C:\\Qt\\$QT_VERSION\\mingw_64\\bin" >> "$GITHUB_PATH"
+          echo "C:\\Qt\\Tools\\mingw1310_64\\bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER=C:/Qt/Tools/mingw1310_64/bin/gcc.exe \
+                -DCMAKE_CXX_COMPILER=C:/Qt/Tools/mingw1310_64/bin/g++.exe \
+                -DCMAKE_PREFIX_PATH="C:/Qt/$QT_VERSION/mingw_64"
+          cmake --build build --parallel
+
+      # Tests that share storage never overlap, see tests/CMakeLists.txt
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error -j4

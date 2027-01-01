@@ -182,3 +182,9 @@ set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
     ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
+
+# On Windows, Qt sends the output of a test to the debugger unless it runs in a
+# console. CTest doesn't count as one, so a failure would show no reason.
+get_property(CLARITY_TESTS DIRECTORY PROPERTY TESTS)
+set_property(TEST ${CLARITY_TESTS} APPEND PROPERTY
+    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
