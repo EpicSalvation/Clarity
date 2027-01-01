@@ -32,7 +32,6 @@ SongLibraryDialog::SongLibraryDialog(SongLibrary* library, QWidget* parent, Mode
     , m_backgroundColor(QColor("#1e3a8a"))
     , m_textColor(QColor("#ffffff"))
     , m_fontFamily("Arial")
-    , m_fontSize(DEFAULT_FONT_SIZE)
     , m_dropOverlay(nullptr)
 {
     setupUI();
@@ -204,17 +203,21 @@ void SongLibraryDialog::setupUI()
     optionsGroup->setFlat(true);
     QHBoxLayout* optionsLayout = new QHBoxLayout(optionsGroup);
 
-    m_includeLabelCheck = new QCheckBox("Include section labels (Verse 1, Chorus, etc.)", this);
+    m_includeLabelCheck = new QCheckBox(tr("Include section labels (Verse 1...)"), this);
     m_includeLabelCheck->setChecked(false);
     connect(m_includeLabelCheck, &QCheckBox::checkStateChanged,
             this, &SongLibraryDialog::onIncludeLabelChanged);
     optionsLayout->addWidget(m_includeLabelCheck);
 
+    m_includeTitleCheck = new QCheckBox(tr("Title slide"), this);
+    m_includeTitleCheck->setChecked(true);
+    optionsLayout->addWidget(m_includeTitleCheck);
+
     optionsLayout->addSpacing(16);
 
     optionsLayout->addWidget(new QLabel("Font size:"));
     m_fontSizeSpinBox = new QSpinBox(this);
-    m_fontSizeSpinBox->setRange(12, 144);
+    m_fontSizeSpinBox->setRange(SongFormat::MIN_FONT_SIZE, SongFormat::MAX_FONT_SIZE);
     m_fontSizeSpinBox->setValue(DEFAULT_FONT_SIZE);
     m_fontSizeSpinBox->setSuffix(" pt");
     optionsLayout->addWidget(m_fontSizeSpinBox);
@@ -223,10 +226,10 @@ void SongLibraryDialog::setupUI()
 
     optionsLayout->addWidget(new QLabel("Max lines/slide:"));
     m_maxLinesSpinBox = new QSpinBox(this);
-    m_maxLinesSpinBox->setRange(0, 20);
+    m_maxLinesSpinBox->setRange(0, SongFormat::MAX_LINES);
     m_maxLinesSpinBox->setValue(0);
     m_maxLinesSpinBox->setSpecialValueText("No limit");
-    m_maxLinesSpinBox->setToolTip("Split sections with more lines into multiple slides (0 = no limit)");
+    m_maxLinesSpinBox->setToolTip(tr("Sections with more lines are split into several slides.\nNot used where a song has its own slide breaks."));
     optionsLayout->addWidget(m_maxLinesSpinBox);
 
     optionsLayout->addStretch();
@@ -550,7 +553,7 @@ void SongLibraryDialog::showSongDetails(const Song& song)
     QStringList previewLines;
     for (const SongSection& section : song.sections()) {
         previewLines.append("[" + section.label + "]");
-        previewLines.append(section.text);
+        previewLines.append(section.textWithBreaks());
         previewLines.append("");
     }
 
@@ -669,13 +672,21 @@ void SongLibraryDialog::onIncludeLabelChanged(Qt::CheckState state)
 }
 
 void SongLibraryDialog::setDefaultStyle(const QColor& bgColor, const QColor& textColor,
-                                         const QString& fontFamily, int fontSize)
+                                         const QString& fontFamily)
 {
     m_backgroundColor = bgColor;
     m_textColor = textColor;
     m_fontFamily = fontFamily;
-    m_fontSize = fontSize;
-    m_fontSizeSpinBox->setValue(fontSize);
+}
+
+void SongLibraryDialog::setFormat(const SongFormat& format)
+{
+    if (!format.fontFamily.isEmpty())
+        m_fontFamily = format.fontFamily;
+    m_fontSizeSpinBox->setValue(format.fontSize);
+    m_maxLinesSpinBox->setValue(format.maxLines);
+    m_includeLabelCheck->setChecked(format.sectionLabels);
+    m_includeTitleCheck->setChecked(format.titleSlide);
 }
 
 int SongLibraryDialog::selectedSongId() const
@@ -686,6 +697,11 @@ int SongLibraryDialog::selectedSongId() const
 bool SongLibraryDialog::includeSectionLabels() const
 {
     return m_includeLabelCheck->isChecked();
+}
+
+bool SongLibraryDialog::includeTitleSlide() const
+{
+    return m_includeTitleCheck->isChecked();
 }
 
 int SongLibraryDialog::maxLinesPerSlide() const
@@ -711,10 +727,9 @@ QList<Slide> SongLibraryDialog::getSlides() const
 QList<Slide> SongLibraryDialog::createSlidesFromSong(const Song& song) const
 {
     SlideStyle style(m_backgroundColor, m_textColor, m_fontFamily, m_fontSizeSpinBox->value());
-    bool includeTitleSlide = true;  // Always include a title slide at the start
     bool includeLabels = m_includeLabelCheck->isChecked();
     int maxLines = m_maxLinesSpinBox->value();
-    return song.toSlides(style, includeTitleSlide, includeLabels, maxLines);
+    return song.toSlides(style, includeTitleSlide(), includeLabels, maxLines);
 }
 
 void SongLibraryDialog::onBatchImport()

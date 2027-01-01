@@ -9,6 +9,8 @@
 #include <QJsonObject>
 #include <QColor>
 #include <QDateTime>
+#include <QStringList>
+#include <optional>
 
 namespace Clarity {
 
@@ -20,9 +22,26 @@ struct SongSection {
     QString label;      ///< Display label: "Verse 1", "Chorus", "Bridge", etc.
     QString text;       ///< Section lyrics text
 
+    /// Lines that start a new slide, if the user chose them for this section.
+    /// Empty: all on one slide. Not set: as many lines as the format allows.
+    std::optional<QList<int>> breaks;
+
     SongSection() = default;
     SongSection(const QString& type, const QString& label, const QString& text)
         : type(type), label(label), text(text) {}
+
+    /**
+     * @brief The lines of each slide
+     * @param maxLines 0 = no limit. Not used if the section has its own breaks.
+     * @param evenly Six lines with a limit of four: 3 + 3 instead of 4 + 2
+     */
+    QList<QStringList> split(int maxLines, bool evenly = true) const;
+
+    /// For the song editor: the lyrics with a line "---" at each of the breaks
+    QString textWithBreaks() const;
+    /// @param ownBreaks Whether the user chose the breaks, even if there are none
+    void setTextWithBreaks(const QString& edited, bool ownBreaks);
+    static bool isBreakLine(const QString& line);
 
     QJsonObject toJson() const;
     static SongSection fromJson(const QJsonObject& json);
@@ -368,7 +387,7 @@ public:
      * @param maxLinesPerSlide If > 0, split section into multiple slides
      * @return List of Slide objects for this section
      */
-    QList<Slide> sectionToSlides(int sectionIndex, const SlideStyle& style, bool includeSectionLabel = false, int maxLinesPerSlide = 0) const;
+    QList<Slide> sectionToSlides(int sectionIndex, const SlideStyle& style, bool includeSectionLabel = false, int maxLinesPerSlide = 0, bool splitEvenly = true) const;
 
     // JSON serialization
     QJsonObject toJson() const;

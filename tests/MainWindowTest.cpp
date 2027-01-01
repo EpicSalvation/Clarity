@@ -364,7 +364,7 @@ private slots:
     {
         Window window;
         window.press("newPresentation");
-        window.addSong("A line that is long enough to be broken into two on the output", 7);
+        window.addSong(QString("A line that is long enough to be broken on the output ").repeated(3), 7);
         window.insertSong();
         const auto sizeOf = [&](int item) { return window.presentation()->itemAt(item)->cachedSlides().last().fontSize(); };
         QVERIFY2(sizeOf(1) < 72 && sizeOf(1) >= 48, qPrintable(QString::number(sizeOf(1))));
@@ -381,7 +381,7 @@ private slots:
         });
         QCOMPARE(sizeOf(3), 56);
         window.insertSong();
-        QCOMPARE(sizeOf(4), 56);   // like the one before
+        QCOMPARE(sizeOf(4), 72);   // only for that song
     }
 
     void longPassages()

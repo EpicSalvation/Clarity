@@ -47,6 +47,8 @@
 
 namespace Clarity {
 
+class SongItem;
+
 /**
  * @brief Main control window for Clarity
  *
@@ -106,6 +108,8 @@ private slots:
     // Slide editing
     void onAddSlide();
     void onEditSlide();
+    void onEditSong();
+    void onApplySongFormat();
     void onDeleteSlide();
     void onPlaylistContextMenu(const QPoint& pos);
     void onRemoveItem();   ///< The whole item being viewed
@@ -225,7 +229,10 @@ private:
     int newItemIndex() const;              ///< Where to insert
     int textSizeForNewItem() const;
     /// With smaller text if it wouldn't fit on the slides otherwise
-    static void setNewItemStyle(PresentationItem* item, SlideStyle style);
+    /// Uses smaller text if the slides don't fit, unless the user chose the size
+    static void setNewItemStyle(PresentationItem* item, SlideStyle style, int standardSize = DEFAULT_FONT_SIZE);
+    SongItem* viewedSong() const;   ///< nullptr if it is something else
+    void updateSongActions();
     static constexpr int SMALLEST_FITTED_SIZE = 48;   ///< The only size in older versions
 
     void sendCurrentStateTo(const QString& clientType);
@@ -305,6 +312,8 @@ private:
     QMenu* m_themeMenu = nullptr;         ///< In the Edit menu and for right-clicked slides
     QMenu* m_autoAdvanceMenu = nullptr;   ///< The same
     QAction* m_editSlideAction = nullptr;
+    QAction* m_editSongAction = nullptr;
+    QAction* m_songFormatAction = nullptr;
     QAction* m_deleteSlideAction = nullptr;
 
     // Data

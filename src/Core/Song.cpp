@@ -18,6 +18,12 @@ QJsonObject SongSection::toJson() const
     json["type"] = type;
     json["label"] = label;
     json["text"] = text;
+    if (breaks) {
+        QJsonArray lines;
+        for (int line : *breaks)
+            lines.append(line);
+        json["slideBreaks"] = lines;
+    }
     return json;
 }
 
@@ -27,7 +33,82 @@ SongSection SongSection::fromJson(const QJsonObject& json)
     section.type = json["type"].toString();
     section.label = json["label"].toString();
     section.text = json["text"].toString();
+    if (json["slideBreaks"].isArray()) {
+        section.breaks.emplace();
+        for (const QJsonValue& line : json["slideBreaks"].toArray())
+            section.breaks->append(line.toInt());   // split() ignores impossible ones
+    }
     return section;
+}
+
+QList<QStringList> SongSection::split(int maxLines, bool evenly) const
+{
+    const QStringList lines = text.split('\n');
+    QList<int> starts{0};
+    if (breaks) {
+        QList<int> own = *breaks;
+        std::sort(own.begin(), own.end());
+        for (int line : std::as_const(own))
+            if (line > starts.last() && line < lines.count())
+                starts << line;
+    } else if (maxLines > 0) {
+        const int count = (lines.count() + maxLines - 1) / maxLines;
+        for (int i = 1; i < count; ++i) {
+            // The first slides get the lines left over: five lines are 3 + 2
+            const int longer = qMin(i, int(lines.count()) % count);
+            starts << (evenly ? i * (lines.count() / count) + longer : i * maxLines);
+        }
+    }
+
+    QList<QStringList> slides;
+    for (int i = 0; i < starts.count(); ++i) {
+        const int end = i + 1 < starts.count() ? starts[i + 1] : lines.count();
+        slides << lines.mid(starts[i], end - starts[i]);
+    }
+    return slides;
+}
+
+bool SongSection::isBreakLine(const QString& line)
+{
+    const QString trimmed = line.trimmed();
+    return trimmed.size() >= 3 && trimmed.count('-') == trimmed.size();
+}
+
+QString SongSection::textWithBreaks() const
+{
+    if (!breaks)
+        return text;
+    QStringList slides;
+    for (const QStringList& lines : split(0))
+        slides << lines.join('\n');
+    return slides.join("\n---\n");
+}
+
+void SongSection::setTextWithBreaks(const QString& edited, bool ownBreaks)
+{
+    QStringList lines;
+    QList<int> starts;
+    bool found = false;
+    bool atStart = true;   // of a slide, where empty lines are of no use
+    for (const QString& line : edited.trimmed().split('\n')) {
+        if (isBreakLine(line)) {
+            found = true;
+            while (!lines.isEmpty() && lines.last().trimmed().isEmpty())
+                lines.removeLast();
+            if (!lines.isEmpty() && (starts.isEmpty() || starts.last() != lines.count()))
+                starts << lines.count();
+            atStart = true;
+        } else if (!atStart || !line.trimmed().isEmpty()) {
+            lines << line;
+            atStart = false;
+        }
+    }
+    if (!starts.isEmpty() && starts.last() == lines.count())
+        starts.removeLast();   // nothing follows
+    text = lines.join('\n').trimmed();
+    breaks.reset();
+    if (ownBreaks || found)
+        breaks = starts;
 }
 
 // SongUsage implementation
@@ -100,7 +181,8 @@ QList<SongUsage> Song::usageInRange(const QDate& from, const QDate& to) const
     return results;
 }
 
-QList<Slide> Song::sectionToSlides(int sectionIndex, const SlideStyle& style, bool includeSectionLabel, int maxLinesPerSlide) const
+QList<Slide> Song::sectionToSlides(int sectionIndex, const SlideStyle& style, bool includeSectionLabel,
+                                   int maxLinesPerSlide, bool splitEvenly) const
 {
     QList<Slide> slides;
 
@@ -109,51 +191,21 @@ QList<Slide> Song::sectionToSlides(int sectionIndex, const SlideStyle& style, bo
     }
 
     const SongSection& section = m_sections[sectionIndex];
-    QString sectionText = section.text;
-    QStringList lines = sectionText.split('\n');
-
-    // If max lines is set and section exceeds it, split into multiple slides
-    if (maxLinesPerSlide > 0 && lines.count() > maxLinesPerSlide) {
-        int slideNum = 0;
-        for (int i = 0; i < lines.count(); i += maxLinesPerSlide) {
-            slideNum++;
-            QStringList slideLines;
-            for (int j = i; j < qMin(i + maxLinesPerSlide, lines.count()); ++j) {
-                slideLines.append(lines[j]);
-            }
-
-            Slide slide;
-            QString text = slideLines.join("\n");
-
-            if (includeSectionLabel && !section.label.isEmpty()) {
-                QString label = section.label;
-                if (lines.count() > maxLinesPerSlide) {
-                    label += QString(" (%1)").arg(slideNum);
-                }
-                text = label + "\n\n" + text;
-            }
-
-            slide.setText(text);
-            style.applyTo(slide);
-            slide.setGroupLabel(section.label);
-            slide.setGroupIndex(sectionIndex);
-
-            slides.append(slide);
-        }
-    } else {
-        // Single slide for this section
-        Slide slide;
-
-        QString text = sectionText;
+    const QList<QStringList> parts = section.split(maxLinesPerSlide, splitEvenly);
+    for (int i = 0; i < parts.count(); ++i) {
+        QString text = parts[i].join('\n');
         if (includeSectionLabel && !section.label.isEmpty()) {
-            text = section.label + "\n\n" + text;
+            QString label = section.label;
+            if (parts.count() > 1)
+                label += QString(" (%1)").arg(i + 1);
+            text = label + "\n\n" + text;
         }
 
+        Slide slide;
         slide.setText(text);
         style.applyTo(slide);
         slide.setGroupLabel(section.label);
         slide.setGroupIndex(sectionIndex);
-
         slides.append(slide);
     }
 
@@ -186,7 +238,8 @@ bool Song::hasSameContent(const Song& other) const
         && std::equal(m_sections.begin(), m_sections.end(),
                       other.m_sections.begin(), other.m_sections.end(),
                       [](const SongSection& a, const SongSection& b) {
-                          return a.type == b.type && a.label == b.label && a.text == b.text;
+                          return a.type == b.type && a.label == b.label && a.text == b.text
+                              && a.breaks == b.breaks;
                       });
 }
 

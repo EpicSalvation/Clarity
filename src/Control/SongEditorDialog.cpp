@@ -3,6 +3,7 @@
 
 #include "SongEditorDialog.h"
 #include "AppStyle.h"
+#include "Core/SettingsManager.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
@@ -12,11 +13,15 @@
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QDebug>
+#include <QShortcut>
+#include <QTextBlock>
+#include <QTextCursor>
 
 namespace Clarity {
 
 SongEditorDialog::SongEditorDialog(QWidget* parent)
     : QDialog(parent)
+    , m_standardLines(SettingsManager().songFormat().maxLines)
     , m_currentSectionIndex(-1)
 {
     setupUI();
@@ -132,17 +137,44 @@ void SongEditorDialog::setupUI()
     editorLayout->addWidget(textLabel);
 
     m_sectionTextEdit = new QTextEdit(this);
-    m_sectionTextEdit->setPlaceholderText("Enter section lyrics here...\n\nEach section becomes one slide.");
+    m_sectionTextEdit->setPlaceholderText("Enter section lyrics here...");
     m_sectionTextEdit->setEnabled(false);
     connect(m_sectionTextEdit, &QTextEdit::textChanged, this, &SongEditorDialog::onSectionTextChanged);
     editorLayout->addWidget(m_sectionTextEdit);
+
+    QHBoxLayout* breaksLayout = new QHBoxLayout();
+    m_ownBreaksCheck = new QCheckBox(tr("Choose slide breaks myself"), this);
+    m_ownBreaksCheck->setToolTip(tr("For lyrics that don't make sense when split at the usual number of lines.\n"
+                                    "The breaks are kept with the song and used every time."));
+    connect(m_ownBreaksCheck, &QCheckBox::clicked, this, &SongEditorDialog::onOwnBreaksClicked);
+    breaksLayout->addWidget(m_ownBreaksCheck);
+    m_insertBreakButton = new QPushButton(tr("Insert Slide Break"), this);
+    m_insertBreakButton->setToolTip(tr("Start a new slide at the cursor (Ctrl+Enter)"));
+    // Not the button's own shortcut: that waits 100 ms, and the cursor may have
+    // moved on by then
+    connect(new QShortcut(QKeySequence("Ctrl+Return"), this), &QShortcut::activated, this, [this] {
+        if (m_insertBreakButton->isEnabled()) onInsertBreak();
+    });
+    m_insertBreakButton->setFocusPolicy(Qt::NoFocus);   // the cursor stays in the lyrics
+    m_insertBreakButton->setAutoDefault(false);
+    connect(m_insertBreakButton, &QPushButton::clicked, this, &SongEditorDialog::onInsertBreak);
+    breaksLayout->addWidget(m_insertBreakButton);
+    breaksLayout->addStretch();
+    m_slideCountLabel = new QLabel(this);
+    m_slideCountLabel->setObjectName("slideCount");
+    m_slideCountLabel->setStyleSheet(AppStyle::labelStyle(AppStyle::mutedTextColor()));
+    breaksLayout->addWidget(m_slideCountLabel);
+    editorLayout->addLayout(breaksLayout);
+    m_ownBreaksCheck->setEnabled(false);
+    m_insertBreakButton->setEnabled(false);
 
     sectionsLayout->addLayout(editorLayout, 1);
     mainLayout->addWidget(sectionsGroup, 1);
 
     // Help text
     QLabel* helpLabel = new QLabel(
-        "Tip: Each section becomes one slide. Create separate sections for each verse, chorus, etc.",
+        tr("Create a section for each verse, chorus, etc. Long ones are split as chosen in Settings > Songs. "
+           "To split one differently, put --- on a line of its own where a new slide starts."),
         this
     );
     helpLabel->setStyleSheet(AppStyle::labelStyle(AppStyle::mutedTextColor()));
@@ -202,14 +234,24 @@ Song SongEditorDialog::song() const
 
     // Save current section if one is selected
     if (m_currentSectionIndex >= 0 && m_currentSectionIndex < sections.count()) {
-        sections[m_currentSectionIndex].type = m_sectionTypeCombo->currentData().toString();
-        sections[m_currentSectionIndex].label = m_sectionLabelEdit->text().trimmed();
-        sections[m_currentSectionIndex].text = m_sectionTextEdit->toPlainText().trimmed();
+        sections[m_currentSectionIndex] = shownSection();
     }
 
     result.setSections(sections);
 
     return result;
+}
+
+SongSection SongEditorDialog::shownSection() const
+{
+    SongSection section(m_sectionTypeCombo->currentData().toString(), m_sectionLabelEdit->text().trimmed(), {});
+    section.setTextWithBreaks(m_sectionTextEdit->toPlainText(), m_ownBreaksCheck->isChecked());
+    return section;
+}
+
+void SongEditorDialog::selectSection(int index)
+{
+    m_sectionList->setCurrentRow(index);
 }
 
 void SongEditorDialog::accept()
@@ -229,7 +271,8 @@ static QStringList editableContent(const Song& song)
 {
     QStringList content{song.title(), song.author(), song.copyright(), song.ccliNumber()};
     for (const SongSection& section : song.sections())
-        content << section.type << section.label << section.text;
+        content << section.type << section.label << section.textWithBreaks()
+                << (section.breaks ? "own breaks" : "");
     for (QString& text : content)
         text = text.replace("\r\n", "\n").trimmed();
     return content;
@@ -260,9 +303,7 @@ void SongEditorDialog::saveCurrentSection()
         return;
     }
 
-    m_sections[m_currentSectionIndex].type = m_sectionTypeCombo->currentData().toString();
-    m_sections[m_currentSectionIndex].label = m_sectionLabelEdit->text().trimmed();
-    m_sections[m_currentSectionIndex].text = m_sectionTextEdit->toPlainText().trimmed();
+    m_sections[m_currentSectionIndex] = shownSection();
 
     // Update list item text
     if (m_sectionList->item(m_currentSectionIndex)) {
@@ -287,12 +328,16 @@ void SongEditorDialog::onSectionSelectionChanged()
     m_sectionTypeCombo->setEnabled(hasSelection);
     m_sectionLabelEdit->setEnabled(hasSelection);
     m_sectionTextEdit->setEnabled(hasSelection);
+    m_ownBreaksCheck->setEnabled(hasSelection);
+    m_insertBreakButton->setEnabled(hasSelection);
 
     if (!hasSelection) {
         m_currentSectionIndex = -1;
         m_sectionTypeCombo->setCurrentIndex(0);
         m_sectionLabelEdit->clear();
+        m_ownBreaksCheck->setChecked(false);
         m_sectionTextEdit->clear();
+        m_slideCountLabel->clear();
         return;
     }
 
@@ -305,13 +350,67 @@ void SongEditorDialog::onSectionSelectionChanged()
     m_sectionTypeCombo->setCurrentIndex(m_sectionTypeCombo->findData(section.type));
 
     m_sectionLabelEdit->setText(section.label);
-    m_sectionTextEdit->setPlainText(section.text);
+    m_ownBreaksCheck->setChecked(section.breaks.has_value());
+    m_sectionTextEdit->setPlainText(section.textWithBreaks());
 }
 
 void SongEditorDialog::onSectionTextChanged()
 {
-    // Auto-save as user types (optional, could be removed for explicit save)
-    // Currently we save on selection change
+    if (m_currentSectionIndex < 0) return;
+    const SongSection section = shownSection();
+    if (section.breaks)
+        m_ownBreaksCheck->setChecked(true);   // a break was typed
+    const int slides = section.split(m_standardLines).count();
+    m_slideCountLabel->setText(slides == 1 ? tr("1 slide") : tr("%1 slides").arg(slides));
+}
+
+/// Like typing: Ctrl+Z brings the old text back
+static void replaceText(QTextEdit* edit, const QString& text)
+{
+    QTextCursor cursor(edit->document());
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(text);
+}
+
+void SongEditorDialog::onOwnBreaksClicked(bool own)
+{
+    SongSection section = shownSection();
+    if (own) {
+        // Start with the usual breaks, to be moved or deleted
+        section.breaks.emplace();
+        const SongSection plain(section.type, section.label, section.text);
+        int line = 0;
+        for (const QStringList& lines : plain.split(m_standardLines)) {
+            if (line > 0)
+                section.breaks->append(line);
+            line += lines.count();
+        }
+    } else {
+        section.breaks.reset();
+    }
+    replaceText(m_sectionTextEdit, section.textWithBreaks());
+    onSectionTextChanged();
+}
+
+void SongEditorDialog::onInsertBreak()
+{
+    // Before the line with the cursor, or after the last one if it is at its end
+    QTextCursor cursor = m_sectionTextEdit->textCursor();
+    const bool after = cursor.atBlockEnd() && !cursor.block().text().isEmpty();
+    cursor.beginEditBlock();
+    if (after) {
+        cursor.insertText("\n---");
+        if (!cursor.block().next().isValid())
+            cursor.insertText("\n");
+        else
+            cursor.movePosition(QTextCursor::NextBlock);
+    } else {
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.insertText("---\n");
+    }
+    cursor.endEditBlock();
+    m_sectionTextEdit->setTextCursor(cursor);
+    m_sectionTextEdit->setFocus();
 }
 
 void SongEditorDialog::onAddSection()

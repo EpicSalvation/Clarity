@@ -10,6 +10,8 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QLabel>
 
 namespace Clarity {
 
@@ -37,6 +39,8 @@ public:
      */
     Song song() const;
 
+    void selectSection(int index);
+
     /// Stays open if the song has no title
     void accept() override;
 
@@ -46,6 +50,8 @@ public:
 private slots:
     void onSectionSelectionChanged();
     void onSectionTextChanged();
+    void onOwnBreaksClicked(bool own);
+    void onInsertBreak();
     void onAddSection();
     void onRemoveSection();
     void onMoveUp();
@@ -55,6 +61,7 @@ private:
     void setupUI();
     void updateSectionList();
     void saveCurrentSection();
+    SongSection shownSection() const;   ///< What is in the fields now
     void moveCurrentSection(int by);
 
     // Metadata fields
@@ -68,6 +75,12 @@ private:
     QComboBox* m_sectionTypeCombo;
     QLineEdit* m_sectionLabelEdit;
     QTextEdit* m_sectionTextEdit;
+
+    // Slide breaks of the section
+    QCheckBox* m_ownBreaksCheck;
+    QPushButton* m_insertBreakButton;
+    QLabel* m_slideCountLabel;
+    int m_standardLines;   ///< Per slide, from the settings
 
     // Section buttons
     QPushButton* m_addSectionButton;

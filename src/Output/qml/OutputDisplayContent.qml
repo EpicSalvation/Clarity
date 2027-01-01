@@ -28,6 +28,12 @@ import QtMultimedia
 Item {
     id: root
 
+    // Sizes on slides are for a 1080p screen. Everything in front of the
+    // background is laid out as on such a screen and then scaled, so lines break
+    // in the same places on every screen and in the preview. With screens that
+    // aren't 16:9, the smaller factor makes sure that lines still fit.
+    readonly property real screenScale: Math.max(0.01, Math.min(width / 1920, height / 1080))
+
     // Black background fill
     Rectangle {
         anchors.fill: parent
@@ -576,217 +582,226 @@ Item {
             visible: root.overlayEnabledA
         }
 
-        // Text band blur - frosted glass effect behind the text band strip.
-        // Uses a clipped Item to show only the band-shaped region of the blurred background.
-        // The MultiEffect inside is positioned to align with the actual background.
+        // Everything in front of the background, in 1080p sizes (see screenScale)
         Item {
-            id: textBandBlurClipA
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: textContentA.height + root.textContainerPaddingA * 2
-            clip: true
-            visible: root.textBandEnabledA && root.textBandBlurA > 0 && !root.hasTextZonesA
+            id: foregroundA
+            width: root.width / root.screenScale
+            height: root.height / root.screenScale
+            scale: root.screenScale
+            transformOrigin: Item.TopLeft
 
-            MultiEffect {
-                source: bgContentA
-                x: 0
-                y: -textBandBlurClipA.y
-                width: bgContentA.width
-                height: bgContentA.height
-                blurEnabled: true
-                blur: Math.min(1.0, root.textBandBlurA / 50.0)
-                blurMax: 64
-                autoPaddingEnabled: false
+            // Text band blur - frosted glass effect behind the text band strip.
+            // Uses a clipped Item to show only the band-shaped region of the blurred background.
+            // The MultiEffect inside is positioned to align with the actual background.
+            Item {
+                id: textBandBlurClipA
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: textContentA.height + root.textContainerPaddingA * 2
+                clip: true
+                visible: root.textBandEnabledA && root.textBandBlurA > 0 && !root.hasTextZonesA
+
+                MultiEffect {
+                    source: bgContentA
+                    x: 0
+                    y: -textBandBlurClipA.y
+                    width: foregroundA.width
+                    height: foregroundA.height
+                    blurEnabled: true
+                    blur: Math.min(1.0, root.textBandBlurA / 50.0)
+                    blurMax: 64
+                    autoPaddingEnabled: false
+                }
             }
-        }
 
-        // Text band - horizontal strip behind text area (semi-transparent color tint)
-        Rectangle {
-            id: textBandA
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: textContentA.height + root.textContainerPaddingA * 2
-            color: root.textBandColorA
-            visible: root.textBandEnabledA && !root.hasTextZonesA
-        }
-
-        // Text container blur - frosted glass effect behind the text container box.
-        // Same technique as band blur but sized and positioned to match the container.
-        Item {
-            id: textContainerBlurClipA
-            anchors.centerIn: parent
-            width: textContentA.width + root.textContainerPaddingA * 2
-            height: textContentA.height + root.textContainerPaddingA * 2
-            clip: true
-            visible: root.textContainerEnabledA && root.textContainerBlurA > 0 && !root.hasTextZonesA
-
-            MultiEffect {
-                source: bgContentA
-                x: -textContainerBlurClipA.x
-                y: -textContainerBlurClipA.y
-                width: bgContentA.width
-                height: bgContentA.height
-                blurEnabled: true
-                blur: Math.min(1.0, root.textContainerBlurA / 50.0)
-                blurMax: 64
-                autoPaddingEnabled: false
+            // Text band - horizontal strip behind text area (semi-transparent color tint)
+            Rectangle {
+                id: textBandA
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: textContentA.height + root.textContainerPaddingA * 2
+                color: root.textBandColorA
+                visible: root.textBandEnabledA && !root.hasTextZonesA
             }
-        }
 
-        // Text container - box behind text (semi-transparent color tint)
-        Rectangle {
-            id: textContainerA
-            anchors.centerIn: parent
-            width: textContentA.width + root.textContainerPaddingA * 2
-            height: textContentA.height + root.textContainerPaddingA * 2
-            radius: root.textContainerRadiusA
-            color: root.textContainerColorA
-            visible: root.textContainerEnabledA && !root.hasTextZonesA
-        }
-
-        // Text shadow with optional blur (legacy single-text path).
-        // Hidden when text zones are active — zones render their own shadows.
-        Item {
-            id: textShadowWrapperA
-            anchors.centerIn: parent
-            anchors.horizontalCenterOffset: root.dropShadowOffsetXA
-            anchors.verticalCenterOffset: root.dropShadowOffsetYA
-            width: textShadowInnerA.width + root.dropShadowBlurA * 4
-            height: textShadowInnerA.paintedHeight + root.dropShadowBlurA * 4
-            visible: root.dropShadowEnabledA && !root.hasTextZonesA
-
-            layer.enabled: root.dropShadowBlurA > 0
-            layer.smooth: true
-            layer.textureSize: root.dropShadowBlurA > 0 ? Qt.size(
-                Math.max(4, Math.round(width / (1 + root.dropShadowBlurA * 0.3))),
-                Math.max(4, Math.round(height / (1 + root.dropShadowBlurA * 0.3)))
-            ) : Qt.size(0, 0)
-
-            Text {
-                id: textShadowInnerA
+            // Text container blur - frosted glass effect behind the text container box.
+            // Same technique as band blur but sized and positioned to match the container.
+            Item {
+                id: textContainerBlurClipA
                 anchors.centerIn: parent
+                width: textContentA.width + root.textContainerPaddingA * 2
+                height: textContentA.height + root.textContainerPaddingA * 2
+                clip: true
+                visible: root.textContainerEnabledA && root.textContainerBlurA > 0 && !root.hasTextZonesA
+
+                MultiEffect {
+                    source: bgContentA
+                    x: -textContainerBlurClipA.x
+                    y: -textContainerBlurClipA.y
+                    width: foregroundA.width
+                    height: foregroundA.height
+                    blurEnabled: true
+                    blur: Math.min(1.0, root.textContainerBlurA / 50.0)
+                    blurMax: 64
+                    autoPaddingEnabled: false
+                }
+            }
+
+            // Text container - box behind text (semi-transparent color tint)
+            Rectangle {
+                id: textContainerA
+                anchors.centerIn: parent
+                width: textContentA.width + root.textContainerPaddingA * 2
+                height: textContentA.height + root.textContainerPaddingA * 2
+                radius: root.textContainerRadiusA
+                color: root.textContainerColorA
+                visible: root.textContainerEnabledA && !root.hasTextZonesA
+            }
+
+            // Text shadow with optional blur (legacy single-text path).
+            // Hidden when text zones are active — zones render their own shadows.
+            Item {
+                id: textShadowWrapperA
+                anchors.centerIn: parent
+                anchors.horizontalCenterOffset: root.dropShadowOffsetXA
+                anchors.verticalCenterOffset: root.dropShadowOffsetYA
+                width: textShadowInnerA.width + root.dropShadowBlurA * 4
+                height: textShadowInnerA.paintedHeight + root.dropShadowBlurA * 4
+                visible: root.dropShadowEnabledA && !root.hasTextZonesA
+
+                layer.enabled: root.dropShadowBlurA > 0
+                layer.smooth: true
+                layer.textureSize: root.dropShadowBlurA > 0 ? Qt.size(
+                    Math.max(4, Math.round(width / (1 + root.dropShadowBlurA * 0.3))),
+                    Math.max(4, Math.round(height / (1 + root.dropShadowBlurA * 0.3)))
+                ) : Qt.size(0, 0)
+
+                Text {
+                    id: textShadowInnerA
+                    anchors.centerIn: parent
+                    text: root.useRichTextA
+                        ? "<style>*{color:" + root.dropShadowColorA + "}.jesus{color:" + root.dropShadowColorA + "}</style>" + root.slideRichTextA
+                        : root.slideTextA
+                    textFormat: root.useRichTextA ? Text.RichText : Text.PlainText
+                    color: root.dropShadowColorA
+                    font.family: root.fontFamilyA
+                    font.pixelSize: root.fontSizeA
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.WordWrap
+                    width: foregroundA.width * 0.8
+                }
+            }
+
+            // Main text content — legacy single-text path.
+            // Hidden when text zones are active.
+            Text {
+                id: textContentA
+                anchors.centerIn: parent
+                visible: !root.hasTextZonesA
                 text: root.useRichTextA
-                    ? "<style>*{color:" + root.dropShadowColorA + "}.jesus{color:" + root.dropShadowColorA + "}</style>" + root.slideRichTextA
+                    ? "<style>.jesus{color:" + root.redLetterColorA + "}</style>" + root.slideRichTextA
                     : root.slideTextA
                 textFormat: root.useRichTextA ? Text.RichText : Text.PlainText
-                color: root.dropShadowColorA
+                color: root.textColorA
                 font.family: root.fontFamilyA
                 font.pixelSize: root.fontSizeA
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
-                width: root.width * 0.8
+                width: parent.width * 0.8
+                style: root.useRichTextA ? Text.Normal : Text.Outline
+                styleColor: "black"
             }
-        }
 
-        // Main text content — legacy single-text path.
-        // Hidden when text zones are active.
-        Text {
-            id: textContentA
-            anchors.centerIn: parent
-            visible: !root.hasTextZonesA
-            text: root.useRichTextA
-                ? "<style>.jesus{color:" + root.redLetterColorA + "}</style>" + root.slideRichTextA
-                : root.slideTextA
-            textFormat: root.useRichTextA ? Text.RichText : Text.PlainText
-            color: root.textColorA
-            font.family: root.fontFamilyA
-            font.pixelSize: root.fontSizeA
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.WordWrap
-            width: parent.width * 0.8
-            style: root.useRichTextA ? Text.Normal : Text.Outline
-            styleColor: "black"
-        }
+            // Template text zones — Repeater renders each zone independently.
+            // Each zone is positioned by fractional coordinates and has its own
+            // font, size, color, and alignment settings.
+            Repeater {
+                id: zoneRepeaterA
+                model: root.hasTextZonesA ? JSON.parse(root.textZonesJsonA) : []
 
-        // Template text zones — Repeater renders each zone independently.
-        // Each zone is positioned by fractional coordinates and has its own
-        // font, size, color, and alignment settings.
-        Repeater {
-            id: zoneRepeaterA
-            model: root.hasTextZonesA ? JSON.parse(root.textZonesJsonA) : []
+                Item {
+                    // Position using fractional coordinates relative to the slide
+                    x: modelData.x * foregroundA.width
+                    y: modelData.y * foregroundA.height
+                    width: modelData.w * foregroundA.width
+                    height: modelData.h * foregroundA.height
 
-            Item {
-                // Position using fractional coordinates relative to the slide
-                x: modelData.x * slideA.width
-                y: modelData.y * slideA.height
-                width: modelData.w * slideA.width
-                height: modelData.h * slideA.height
+                    // Compute text content position within zone based on alignment.
+                    // Text element fills the zone, but text renders at an aligned position within it.
+                    property real textContentX: modelData.hAlign === 0 ? 0
+                        : modelData.hAlign === 2 ? width - zoneTextA.paintedWidth
+                        : (width - zoneTextA.paintedWidth) / 2
+                    property real textContentY: modelData.vAlign === 0 ? 0
+                        : modelData.vAlign === 2 ? height - zoneTextA.paintedHeight
+                        : (height - zoneTextA.paintedHeight) / 2
 
-                // Compute text content position within zone based on alignment.
-                // Text element fills the zone, but text renders at an aligned position within it.
-                property real textContentX: modelData.hAlign === 0 ? 0
-                    : modelData.hAlign === 2 ? width - zoneTextA.paintedWidth
-                    : (width - zoneTextA.paintedWidth) / 2
-                property real textContentY: modelData.vAlign === 0 ? 0
-                    : modelData.vAlign === 2 ? height - zoneTextA.paintedHeight
-                    : (height - zoneTextA.paintedHeight) / 2
+                    // Per-zone text band (horizontal strip across full slide width at zone height)
+                    Rectangle {
+                        anchors.left: undefined
+                        x: -parent.x  // Stretch to slide left edge
+                        width: foregroundA.width
+                        y: parent.textContentY - (modelData.tcPad || 20)
+                        height: zoneTextA.paintedHeight + (modelData.tcPad || 20) * 2
+                        color: modelData.tbColor || "#80000000"
+                        visible: (modelData.tbEnabled !== undefined ? modelData.tbEnabled : false) && (modelData.text || modelData.richText)
+                    }
 
-                // Per-zone text band (horizontal strip across full slide width at zone height)
-                Rectangle {
-                    anchors.left: undefined
-                    x: -parent.x  // Stretch to slide left edge
-                    width: slideA.width
-                    y: parent.textContentY - (modelData.tcPad || 20)
-                    height: zoneTextA.paintedHeight + (modelData.tcPad || 20) * 2
-                    color: modelData.tbColor || "#80000000"
-                    visible: (modelData.tbEnabled !== undefined ? modelData.tbEnabled : false) && (modelData.text || modelData.richText)
-                }
+                    // Per-zone text container (box behind zone text)
+                    Rectangle {
+                        x: parent.textContentX - (modelData.tcPad || 20)
+                        y: parent.textContentY - (modelData.tcPad || 20)
+                        width: zoneTextA.paintedWidth + (modelData.tcPad || 20) * 2
+                        height: zoneTextA.paintedHeight + (modelData.tcPad || 20) * 2
+                        radius: modelData.tcRad || 8
+                        color: modelData.tcColor || "#80000000"
+                        visible: (modelData.tcEnabled !== undefined ? modelData.tcEnabled : false) && (modelData.text || modelData.richText)
+                    }
 
-                // Per-zone text container (box behind zone text)
-                Rectangle {
-                    x: parent.textContentX - (modelData.tcPad || 20)
-                    y: parent.textContentY - (modelData.tcPad || 20)
-                    width: zoneTextA.paintedWidth + (modelData.tcPad || 20) * 2
-                    height: zoneTextA.paintedHeight + (modelData.tcPad || 20) * 2
-                    radius: modelData.tcRad || 8
-                    color: modelData.tcColor || "#80000000"
-                    visible: (modelData.tcEnabled !== undefined ? modelData.tcEnabled : false) && (modelData.text || modelData.richText)
-                }
+                    // Per-zone drop shadow
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: modelData.dsOffX || 2
+                        anchors.topMargin: modelData.dsOffY || 2
+                        visible: modelData.dsEnabled !== undefined ? modelData.dsEnabled : true
+                        text: modelData.richText ? modelData.richText : (modelData.text || "")
+                        textFormat: modelData.richText ? Text.RichText : Text.PlainText
+                        color: modelData.dsColor || "#80000000"
+                        font.family: modelData.fontFamily || "Arial"
+                        font.pixelSize: modelData.fontSize || 48
+                        horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
+                                           : modelData.hAlign === 2 ? Text.AlignRight
+                                           : Text.AlignHCenter
+                        verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
+                                         : modelData.vAlign === 2 ? Text.AlignBottom
+                                         : Text.AlignVCenter
+                        wrapMode: Text.WordWrap
+                    }
 
-                // Per-zone drop shadow
-                Text {
-                    anchors.fill: parent
-                    anchors.leftMargin: modelData.dsOffX || 2
-                    anchors.topMargin: modelData.dsOffY || 2
-                    visible: modelData.dsEnabled !== undefined ? modelData.dsEnabled : true
-                    text: modelData.richText ? modelData.richText : (modelData.text || "")
-                    textFormat: modelData.richText ? Text.RichText : Text.PlainText
-                    color: modelData.dsColor || "#80000000"
-                    font.family: modelData.fontFamily || "Arial"
-                    font.pixelSize: modelData.fontSize || 48
-                    horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
-                                       : modelData.hAlign === 2 ? Text.AlignRight
-                                       : Text.AlignHCenter
-                    verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
-                                     : modelData.vAlign === 2 ? Text.AlignBottom
-                                     : Text.AlignVCenter
-                    wrapMode: Text.WordWrap
-                }
-
-                // Zone text content
-                Text {
-                    id: zoneTextA
-                    anchors.fill: parent
-                    text: modelData.richText
-                        ? "<style>.jesus{color:" + root.redLetterColorA + "}</style>" + modelData.richText
-                        : (modelData.text || "")
-                    textFormat: modelData.richText ? Text.RichText : Text.PlainText
-                    color: modelData.textColor || "#ffffff"
-                    font.family: modelData.fontFamily || "Arial"
-                    font.pixelSize: modelData.fontSize || 48
-                    horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
-                                       : modelData.hAlign === 2 ? Text.AlignRight
-                                       : Text.AlignHCenter
-                    verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
-                                     : modelData.vAlign === 2 ? Text.AlignBottom
-                                     : Text.AlignVCenter
-                    wrapMode: Text.WordWrap
-                    style: Text.Outline
-                    styleColor: "black"
+                    // Zone text content
+                    Text {
+                        id: zoneTextA
+                        anchors.fill: parent
+                        text: modelData.richText
+                            ? "<style>.jesus{color:" + root.redLetterColorA + "}</style>" + modelData.richText
+                            : (modelData.text || "")
+                        textFormat: modelData.richText ? Text.RichText : Text.PlainText
+                        color: modelData.textColor || "#ffffff"
+                        font.family: modelData.fontFamily || "Arial"
+                        font.pixelSize: modelData.fontSize || 48
+                        horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
+                                           : modelData.hAlign === 2 ? Text.AlignRight
+                                           : Text.AlignHCenter
+                        verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
+                                         : modelData.vAlign === 2 ? Text.AlignBottom
+                                         : Text.AlignVCenter
+                        wrapMode: Text.WordWrap
+                        style: Text.Outline
+                        styleColor: "black"
+                    }
                 }
             }
         }
@@ -922,210 +937,219 @@ Item {
             visible: root.overlayEnabledB
         }
 
-        // Text band blur - frosted glass effect behind the text band strip
+        // Everything in front of the background, in 1080p sizes (see screenScale)
         Item {
-            id: textBandBlurClipB
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: textContentB.height + root.textContainerPaddingB * 2
-            clip: true
-            visible: root.textBandEnabledB && root.textBandBlurB > 0 && !root.hasTextZonesB
+            id: foregroundB
+            width: root.width / root.screenScale
+            height: root.height / root.screenScale
+            scale: root.screenScale
+            transformOrigin: Item.TopLeft
 
-            MultiEffect {
-                source: bgContentB
-                x: 0
-                y: -textBandBlurClipB.y
-                width: bgContentB.width
-                height: bgContentB.height
-                blurEnabled: true
-                blur: Math.min(1.0, root.textBandBlurB / 50.0)
-                blurMax: 64
-                autoPaddingEnabled: false
+            // Text band blur - frosted glass effect behind the text band strip
+            Item {
+                id: textBandBlurClipB
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: textContentB.height + root.textContainerPaddingB * 2
+                clip: true
+                visible: root.textBandEnabledB && root.textBandBlurB > 0 && !root.hasTextZonesB
+
+                MultiEffect {
+                    source: bgContentB
+                    x: 0
+                    y: -textBandBlurClipB.y
+                    width: foregroundB.width
+                    height: foregroundB.height
+                    blurEnabled: true
+                    blur: Math.min(1.0, root.textBandBlurB / 50.0)
+                    blurMax: 64
+                    autoPaddingEnabled: false
+                }
             }
-        }
 
-        // Text band - horizontal strip behind text area (semi-transparent color tint)
-        Rectangle {
-            id: textBandB
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            height: textContentB.height + root.textContainerPaddingB * 2
-            color: root.textBandColorB
-            visible: root.textBandEnabledB && !root.hasTextZonesB
-        }
-
-        // Text container blur - frosted glass effect behind the text container box
-        Item {
-            id: textContainerBlurClipB
-            anchors.centerIn: parent
-            width: textContentB.width + root.textContainerPaddingB * 2
-            height: textContentB.height + root.textContainerPaddingB * 2
-            clip: true
-            visible: root.textContainerEnabledB && root.textContainerBlurB > 0 && !root.hasTextZonesB
-
-            MultiEffect {
-                source: bgContentB
-                x: -textContainerBlurClipB.x
-                y: -textContainerBlurClipB.y
-                width: bgContentB.width
-                height: bgContentB.height
-                blurEnabled: true
-                blur: Math.min(1.0, root.textContainerBlurB / 50.0)
-                blurMax: 64
-                autoPaddingEnabled: false
+            // Text band - horizontal strip behind text area (semi-transparent color tint)
+            Rectangle {
+                id: textBandB
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: textContentB.height + root.textContainerPaddingB * 2
+                color: root.textBandColorB
+                visible: root.textBandEnabledB && !root.hasTextZonesB
             }
-        }
 
-        // Text container - box behind text (semi-transparent color tint)
-        Rectangle {
-            id: textContainerB
-            anchors.centerIn: parent
-            width: textContentB.width + root.textContainerPaddingB * 2
-            height: textContentB.height + root.textContainerPaddingB * 2
-            radius: root.textContainerRadiusB
-            color: root.textContainerColorB
-            visible: root.textContainerEnabledB && !root.hasTextZonesB
-        }
-
-        // Text shadow with optional blur (legacy single-text path).
-        // Hidden when text zones are active.
-        Item {
-            id: textShadowWrapperB
-            anchors.centerIn: parent
-            anchors.horizontalCenterOffset: root.dropShadowOffsetXB
-            anchors.verticalCenterOffset: root.dropShadowOffsetYB
-            width: textShadowInnerB.width + root.dropShadowBlurB * 4
-            height: textShadowInnerB.paintedHeight + root.dropShadowBlurB * 4
-            visible: root.dropShadowEnabledB && !root.hasTextZonesB
-
-            layer.enabled: root.dropShadowBlurB > 0
-            layer.smooth: true
-            layer.textureSize: root.dropShadowBlurB > 0 ? Qt.size(
-                Math.max(4, Math.round(width / (1 + root.dropShadowBlurB * 0.3))),
-                Math.max(4, Math.round(height / (1 + root.dropShadowBlurB * 0.3)))
-            ) : Qt.size(0, 0)
-
-            Text {
-                id: textShadowInnerB
+            // Text container blur - frosted glass effect behind the text container box
+            Item {
+                id: textContainerBlurClipB
                 anchors.centerIn: parent
+                width: textContentB.width + root.textContainerPaddingB * 2
+                height: textContentB.height + root.textContainerPaddingB * 2
+                clip: true
+                visible: root.textContainerEnabledB && root.textContainerBlurB > 0 && !root.hasTextZonesB
+
+                MultiEffect {
+                    source: bgContentB
+                    x: -textContainerBlurClipB.x
+                    y: -textContainerBlurClipB.y
+                    width: foregroundB.width
+                    height: foregroundB.height
+                    blurEnabled: true
+                    blur: Math.min(1.0, root.textContainerBlurB / 50.0)
+                    blurMax: 64
+                    autoPaddingEnabled: false
+                }
+            }
+
+            // Text container - box behind text (semi-transparent color tint)
+            Rectangle {
+                id: textContainerB
+                anchors.centerIn: parent
+                width: textContentB.width + root.textContainerPaddingB * 2
+                height: textContentB.height + root.textContainerPaddingB * 2
+                radius: root.textContainerRadiusB
+                color: root.textContainerColorB
+                visible: root.textContainerEnabledB && !root.hasTextZonesB
+            }
+
+            // Text shadow with optional blur (legacy single-text path).
+            // Hidden when text zones are active.
+            Item {
+                id: textShadowWrapperB
+                anchors.centerIn: parent
+                anchors.horizontalCenterOffset: root.dropShadowOffsetXB
+                anchors.verticalCenterOffset: root.dropShadowOffsetYB
+                width: textShadowInnerB.width + root.dropShadowBlurB * 4
+                height: textShadowInnerB.paintedHeight + root.dropShadowBlurB * 4
+                visible: root.dropShadowEnabledB && !root.hasTextZonesB
+
+                layer.enabled: root.dropShadowBlurB > 0
+                layer.smooth: true
+                layer.textureSize: root.dropShadowBlurB > 0 ? Qt.size(
+                    Math.max(4, Math.round(width / (1 + root.dropShadowBlurB * 0.3))),
+                    Math.max(4, Math.round(height / (1 + root.dropShadowBlurB * 0.3)))
+                ) : Qt.size(0, 0)
+
+                Text {
+                    id: textShadowInnerB
+                    anchors.centerIn: parent
+                    text: root.useRichTextB
+                        ? "<style>*{color:" + root.dropShadowColorB + "}.jesus{color:" + root.dropShadowColorB + "}</style>" + root.slideRichTextB
+                        : root.slideTextB
+                    textFormat: root.useRichTextB ? Text.RichText : Text.PlainText
+                    color: root.dropShadowColorB
+                    font.family: root.fontFamilyB
+                    font.pixelSize: root.fontSizeB
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.WordWrap
+                    width: foregroundB.width * 0.8
+                }
+            }
+
+            // Main text content — legacy single-text path.
+            // Hidden when text zones are active.
+            Text {
+                id: textContentB
+                anchors.centerIn: parent
+                visible: !root.hasTextZonesB
                 text: root.useRichTextB
-                    ? "<style>*{color:" + root.dropShadowColorB + "}.jesus{color:" + root.dropShadowColorB + "}</style>" + root.slideRichTextB
+                    ? "<style>.jesus{color:" + root.redLetterColorB + "}</style>" + root.slideRichTextB
                     : root.slideTextB
                 textFormat: root.useRichTextB ? Text.RichText : Text.PlainText
-                color: root.dropShadowColorB
+                color: root.textColorB
                 font.family: root.fontFamilyB
                 font.pixelSize: root.fontSizeB
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
-                width: root.width * 0.8
+                width: parent.width * 0.8
+                style: root.useRichTextB ? Text.Normal : Text.Outline
+                styleColor: "black"
             }
-        }
 
-        // Main text content — legacy single-text path.
-        // Hidden when text zones are active.
-        Text {
-            id: textContentB
-            anchors.centerIn: parent
-            visible: !root.hasTextZonesB
-            text: root.useRichTextB
-                ? "<style>.jesus{color:" + root.redLetterColorB + "}</style>" + root.slideRichTextB
-                : root.slideTextB
-            textFormat: root.useRichTextB ? Text.RichText : Text.PlainText
-            color: root.textColorB
-            font.family: root.fontFamilyB
-            font.pixelSize: root.fontSizeB
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.WordWrap
-            width: parent.width * 0.8
-            style: root.useRichTextB ? Text.Normal : Text.Outline
-            styleColor: "black"
-        }
+            // Template text zones — Repeater renders each zone independently.
+            Repeater {
+                id: zoneRepeaterB
+                model: root.hasTextZonesB ? JSON.parse(root.textZonesJsonB) : []
 
-        // Template text zones — Repeater renders each zone independently.
-        Repeater {
-            id: zoneRepeaterB
-            model: root.hasTextZonesB ? JSON.parse(root.textZonesJsonB) : []
+                Item {
+                    x: modelData.x * foregroundB.width
+                    y: modelData.y * foregroundB.height
+                    width: modelData.w * foregroundB.width
+                    height: modelData.h * foregroundB.height
 
-            Item {
-                x: modelData.x * slideB.width
-                y: modelData.y * slideB.height
-                width: modelData.w * slideB.width
-                height: modelData.h * slideB.height
+                    // Compute text content position within zone based on alignment
+                    property real textContentX: modelData.hAlign === 0 ? 0
+                        : modelData.hAlign === 2 ? width - zoneTextB.paintedWidth
+                        : (width - zoneTextB.paintedWidth) / 2
+                    property real textContentY: modelData.vAlign === 0 ? 0
+                        : modelData.vAlign === 2 ? height - zoneTextB.paintedHeight
+                        : (height - zoneTextB.paintedHeight) / 2
 
-                // Compute text content position within zone based on alignment
-                property real textContentX: modelData.hAlign === 0 ? 0
-                    : modelData.hAlign === 2 ? width - zoneTextB.paintedWidth
-                    : (width - zoneTextB.paintedWidth) / 2
-                property real textContentY: modelData.vAlign === 0 ? 0
-                    : modelData.vAlign === 2 ? height - zoneTextB.paintedHeight
-                    : (height - zoneTextB.paintedHeight) / 2
+                    // Per-zone text band (horizontal strip across full slide width at zone height)
+                    Rectangle {
+                        anchors.left: undefined
+                        x: -parent.x
+                        width: foregroundB.width
+                        y: parent.textContentY - (modelData.tcPad || 20)
+                        height: zoneTextB.paintedHeight + (modelData.tcPad || 20) * 2
+                        color: modelData.tbColor || "#80000000"
+                        visible: (modelData.tbEnabled !== undefined ? modelData.tbEnabled : false) && (modelData.text || modelData.richText)
+                    }
 
-                // Per-zone text band (horizontal strip across full slide width at zone height)
-                Rectangle {
-                    anchors.left: undefined
-                    x: -parent.x
-                    width: slideB.width
-                    y: parent.textContentY - (modelData.tcPad || 20)
-                    height: zoneTextB.paintedHeight + (modelData.tcPad || 20) * 2
-                    color: modelData.tbColor || "#80000000"
-                    visible: (modelData.tbEnabled !== undefined ? modelData.tbEnabled : false) && (modelData.text || modelData.richText)
-                }
+                    // Per-zone text container (box behind zone text)
+                    Rectangle {
+                        x: parent.textContentX - (modelData.tcPad || 20)
+                        y: parent.textContentY - (modelData.tcPad || 20)
+                        width: zoneTextB.paintedWidth + (modelData.tcPad || 20) * 2
+                        height: zoneTextB.paintedHeight + (modelData.tcPad || 20) * 2
+                        radius: modelData.tcRad || 8
+                        color: modelData.tcColor || "#80000000"
+                        visible: (modelData.tcEnabled !== undefined ? modelData.tcEnabled : false) && (modelData.text || modelData.richText)
+                    }
 
-                // Per-zone text container (box behind zone text)
-                Rectangle {
-                    x: parent.textContentX - (modelData.tcPad || 20)
-                    y: parent.textContentY - (modelData.tcPad || 20)
-                    width: zoneTextB.paintedWidth + (modelData.tcPad || 20) * 2
-                    height: zoneTextB.paintedHeight + (modelData.tcPad || 20) * 2
-                    radius: modelData.tcRad || 8
-                    color: modelData.tcColor || "#80000000"
-                    visible: (modelData.tcEnabled !== undefined ? modelData.tcEnabled : false) && (modelData.text || modelData.richText)
-                }
+                    // Per-zone drop shadow
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: modelData.dsOffX || 2
+                        anchors.topMargin: modelData.dsOffY || 2
+                        visible: modelData.dsEnabled !== undefined ? modelData.dsEnabled : true
+                        text: modelData.richText ? modelData.richText : (modelData.text || "")
+                        textFormat: modelData.richText ? Text.RichText : Text.PlainText
+                        color: modelData.dsColor || "#80000000"
+                        font.family: modelData.fontFamily || "Arial"
+                        font.pixelSize: modelData.fontSize || 48
+                        horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
+                                           : modelData.hAlign === 2 ? Text.AlignRight
+                                           : Text.AlignHCenter
+                        verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
+                                         : modelData.vAlign === 2 ? Text.AlignBottom
+                                         : Text.AlignVCenter
+                        wrapMode: Text.WordWrap
+                    }
 
-                // Per-zone drop shadow
-                Text {
-                    anchors.fill: parent
-                    anchors.leftMargin: modelData.dsOffX || 2
-                    anchors.topMargin: modelData.dsOffY || 2
-                    visible: modelData.dsEnabled !== undefined ? modelData.dsEnabled : true
-                    text: modelData.richText ? modelData.richText : (modelData.text || "")
-                    textFormat: modelData.richText ? Text.RichText : Text.PlainText
-                    color: modelData.dsColor || "#80000000"
-                    font.family: modelData.fontFamily || "Arial"
-                    font.pixelSize: modelData.fontSize || 48
-                    horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
-                                       : modelData.hAlign === 2 ? Text.AlignRight
-                                       : Text.AlignHCenter
-                    verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
-                                     : modelData.vAlign === 2 ? Text.AlignBottom
-                                     : Text.AlignVCenter
-                    wrapMode: Text.WordWrap
-                }
-
-                // Zone text content
-                Text {
-                    id: zoneTextB
-                    anchors.fill: parent
-                    text: modelData.richText
-                        ? "<style>.jesus{color:" + root.redLetterColorB + "}</style>" + modelData.richText
-                        : (modelData.text || "")
-                    textFormat: modelData.richText ? Text.RichText : Text.PlainText
-                    color: modelData.textColor || "#ffffff"
-                    font.family: modelData.fontFamily || "Arial"
-                    font.pixelSize: modelData.fontSize || 48
-                    horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
-                                       : modelData.hAlign === 2 ? Text.AlignRight
-                                       : Text.AlignHCenter
-                    verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
-                                     : modelData.vAlign === 2 ? Text.AlignBottom
-                                     : Text.AlignVCenter
-                    wrapMode: Text.WordWrap
-                    style: Text.Outline
-                    styleColor: "black"
+                    // Zone text content
+                    Text {
+                        id: zoneTextB
+                        anchors.fill: parent
+                        text: modelData.richText
+                            ? "<style>.jesus{color:" + root.redLetterColorB + "}</style>" + modelData.richText
+                            : (modelData.text || "")
+                        textFormat: modelData.richText ? Text.RichText : Text.PlainText
+                        color: modelData.textColor || "#ffffff"
+                        font.family: modelData.fontFamily || "Arial"
+                        font.pixelSize: modelData.fontSize || 48
+                        horizontalAlignment: modelData.hAlign === 0 ? Text.AlignLeft
+                                           : modelData.hAlign === 2 ? Text.AlignRight
+                                           : Text.AlignHCenter
+                        verticalAlignment: modelData.vAlign === 0 ? Text.AlignTop
+                                         : modelData.vAlign === 2 ? Text.AlignBottom
+                                         : Text.AlignVCenter
+                        wrapMode: Text.WordWrap
+                        style: Text.Outline
+                        styleColor: "black"
+                    }
                 }
             }
         }

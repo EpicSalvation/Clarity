@@ -295,6 +295,8 @@ What is on screen and what the operator is looking at are two different slides.
 - Dialogs: scroll with `VerticalScrollArea`, never sideways. Spacing is 4, 8, 16 or 24. Group boxes have no frame; one without a title gets `setFlat(true)`. Settings of something that is off are hidden.
 - `SongLibraryDialog` has two modes: `Pick` adds a song and shows only what that takes, `Manage` is everything else.
 - New slides use `DEFAULT_FONT_SIZE` (72) and `Slide::newTemplateZones()`. The constructors, `fontSizeFromJson()` and `createTemplateZones()` stay at the old sizes: saved presentations take them from there. The output doesn't shrink long text; `setNewItemStyle()` chooses a size that fits.
+- All sizes on slides are for a 1080p screen. `OutputDisplayContent.qml` lays everything in front of the background out at that size (`foregroundA`/`B`) and scales it (`screenScale`). Put new things on slides in there.
+- New songs use `SettingsManager::songFormat()`, other new slides `DEFAULT_FONT_SIZE`.
 - `SlidePreviewRenderer` lays text out as on a 1080p output and shrinks it. Never use a minimum font size there: lines would break in other places than on the output.
 
 ### Song uses (CCLI report)
@@ -429,6 +431,11 @@ Complete JSON representation of a presentation document.
 - Serialization: `Presentation::toJson()`
 - Deserialization: `Presentation::fromJson(const QJsonObject&)`
 - Timestamp Format: Qt's `QDateTime::toString(Qt::ISODate)` produces ISO 8601
+
+---
+
+### Slide Breaks of Songs
+`SongSection::split()` decides which lines share a slide. A section with `"slideBreaks"`, a list of the lines that start a new slide, is split there and nowhere else; an empty list keeps it on one slide. Without the key, it is split by the item's `maxLinesPerSlide`. The `---` of the song editor is never stored: older versions would show it. Items without `"splitEvenly": true` are from older versions and split 4 + 2, not 3 + 3; they must keep their slides.
 
 ---
 

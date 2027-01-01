@@ -155,6 +155,9 @@ public:
      */
     QMap<int, SlideStyle> slideStyleOverrides() const { return m_perSlideStyles; }
 
+    /// Whether the user changed single slides: text, look, notes or timing
+    bool hasSlideEdits() const { return !m_slideEdits.isEmpty() || !m_perSlideStyles.isEmpty(); }
+
     // Auto-advance timer (group-level default)
     /**
      * @brief Get the default auto-advance duration for slides in this item (seconds, 0 = disabled)

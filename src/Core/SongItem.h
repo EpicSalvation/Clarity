@@ -184,6 +184,7 @@ private:
     bool m_includeTitleSlide;
     bool m_includeSectionLabels;
     int m_maxLinesPerSlide;
+    bool m_splitEvenly = true;   ///< False in files of older versions: 4 + 2 lines, not 3 + 3
 
     // Custom section order (per-presentation)
     QList<int> m_sectionOrder;

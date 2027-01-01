@@ -84,6 +84,14 @@ add_executable(RemoteSecurityTest RemoteSecurityTest.cpp TestSupport.h)
 target_link_libraries(RemoteSecurityTest PRIVATE ClarityControlForTests Qt6::WebSockets)
 add_test(NAME RemoteSecurity COMMAND RemoteSecurityTest)
 
+# The format of songs and their slide breaks, and slides on other resolutions.
+add_executable(SongFormatTest SongFormatTest.cpp TestSupport.h
+    ${CMAKE_SOURCE_DIR}/src/Output/OutputDisplay.h
+    ${CMAKE_SOURCE_DIR}/src/Output/OutputDisplay.cpp
+    ${CMAKE_SOURCE_DIR}/resources/Resources.qrc)
+target_link_libraries(SongFormatTest PRIVATE ClarityControlForTests Qt6::Quick)
+add_test(NAME SongFormat COMMAND SongFormatTest)
+
 # Songs from other programs.
 add_executable(SongImportTest SongImportTest.cpp TestSupport.h)
 target_link_libraries(SongImportTest PRIVATE ClarityCore Qt6::Test)
@@ -197,7 +205,7 @@ endif()
 set_tests_properties(AutoAdvance Prepare ScreenOverride ControlWindowDataSafety DisplayFailure
     PROPERTIES COST 40)
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog SongFormat PROPERTIES
     TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
@@ -208,7 +216,7 @@ set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
 # same folder, whatever the program is called.
 if(NOT WIN32)
     set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-        ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog
+        ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog SongFormat
         PROPERTIES RUN_SERIAL TRUE)
 endif()
 
