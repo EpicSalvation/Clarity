@@ -3,6 +3,7 @@
 
 #include "LivePreviewPanel.h"
 #include "AppStyle.h"
+#include "PlaylistDelegate.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -148,7 +149,7 @@ LivePreviewPanel::LivePreviewPanel(QWidget* parent)
     m_ndiButton->setCheckable(false);
     m_ndiButton->setToolTip(tr("Toggle NDI streaming output (N)"));
     m_ndiButton->setFixedHeight(32);
-    setNdiActive(false);  // applies the red (inactive) outline style
+    setNdiActive(false);  // applies the inactive outline style
     connect(m_ndiButton, &QPushButton::clicked, this, &LivePreviewPanel::ndiClicked);
     layout->addWidget(m_ndiButton);
 
@@ -253,9 +254,8 @@ QSize LivePreviewPanel::minimumSizeHint() const
 
 void LivePreviewPanel::setNdiActive(bool active)
 {
-    // Outline button: green when streaming, red when off (theme-aware shades)
-    const QString borderColor = active ? AppStyle::successColor().name()
-                                       : AppStyle::errorColor().name();
+    // Red when streaming, because a livestream is an audience too
+    const QString borderColor = active ? LIVE_COLOR.name() : palette().color(QPalette::Mid).name();
     m_ndiButton->setStyleSheet(
         QString(
             "QPushButton {"

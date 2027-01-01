@@ -32,6 +32,7 @@
 #include "Core/SongLibrary.h"
 #include "Core/ThemeManager.h"
 
+#include <QFontDatabase>
 #include <QApplication>
 #include <QBuffer>
 #include <QCheckBox>
@@ -265,6 +266,31 @@ QString sections(const Song& song)
 QListWidget* sectionList(SongEditorDialog* editor) { return editor->findChild<QListWidget*>(); }
 
 /// Whether a color can be seen in a widget
+/// The platform the tests run on has no fonts on Windows. It draws a box for each
+/// letter, and nothing at all in a small preview. Loads the font slides use.
+void loadArial()
+{
+#ifdef Q_OS_WIN
+    const QString file = qEnvironmentVariable("SystemRoot") + "/Fonts/arial.ttf";
+    QVERIFY(QFontDatabase::addApplicationFont(file) >= 0);
+#endif
+}
+
+/// How much the most red (or green) pixel differs from a gray one. Text in a small
+/// preview is blended with the background, so the exact color isn't found there.
+int strongest(QWidget* widget, int (QColor::*channel)() const)
+{
+    const QImage image = widget->grab().toImage();
+    int most = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor c = image.pixelColor(x, y);
+            const int others = c.red() + c.green() + c.blue() - (c.*channel)();
+            most = qMax(most, (c.*channel)() - others / 2);
+        }
+    return most;
+}
+
 bool shows(QWidget* widget, const QColor& color)
 {
     const QImage image = widget->grab().toImage();
@@ -399,7 +425,7 @@ private slots:
         SURVIVES(remoteControlPinEnabled, setRemoteControlPinEnabled, false)
         SURVIVES(remoteControlPin, setRemoteControlPin, QString("0042"))
         SURVIVES(showAllSlidesInGrid, setShowAllSlidesInGrid, true)
-        SURVIVES(slidePreviewSize, setSlidePreviewSize, QString("large"))
+        SURVIVES(slidePreviewWidth, setSlidePreviewWidth, 400)
         SURVIVES(language, setLanguage, QString("es"))
         SURVIVES(preferredBibleTranslation, setPreferredBibleTranslation, QString("WEB"))
         SURVIVES(rememberLastBibleTranslation, setRememberLastBibleTranslation, false)
@@ -469,7 +495,15 @@ private slots:
         row("RemoteControl/Port", 80, port, 8080);
         row("RemoteControl/Port", 65535, port, 8080);
         row("RemoteControl/Port", 65536 + 2000, port, 8080);
-        row("UI/SlidePreviewSize", "huge", [](const auto& s) { return s.slidePreviewSize(); }, "small");
+        const Get width = [](const auto& s) { return s.slidePreviewWidth(); };
+        row("UI/SlidePreviewWidth", "x", width, 280);
+        row("UI/SlidePreviewWidth", 5, width, 280);
+        row("UI/SlidePreviewWidth", 9999, width, 280);
+        // What older versions stored
+        row("UI/SlidePreviewSize", "small", width, 160);
+        row("UI/SlidePreviewSize", "medium", width, 320);
+        row("UI/SlidePreviewSize", "large", width, 640);
+        row("UI/SlidePreviewSize", "huge", width, 280);
         row("UI/ThemeMode", "neon", [](const auto& s) { return s.themeMode(); }, "system");
         row("General/Language", "xx", [](const auto& s) { return s.language(); }, "system");
         row("Bible/ScriptureReferencePosition", "left",
@@ -769,6 +803,7 @@ private slots:
     {
         addBible();
         Service service;
+        loadArial();
         auto* bible = service.window.findChild<BibleDatabase*>();
         QVERIFY(bible && bible->isValid());
         {
@@ -799,9 +834,11 @@ private slots:
         };
         QVERIFY(marked());
 
-        const auto shows = [&](const QColor& color) { return ::shows(service.grid()->viewport(), color); };
-        QVERIFY(shows("#cc0000"));
-        QVERIFY(::shows(preview, "#cc0000"));
+        QWidget* const grid = service.grid()->viewport();
+        const int redInGrid = strongest(grid, &QColor::red);
+        const int redInPreview = strongest(preview, &QColor::red);
+        const int greenInGrid = strongest(grid, &QColor::green);
+        const int greenInPreview = strongest(preview, &QColor::green);
         service.changeSettings([&](auto* dialog) {
             QPushButton* button = byText<QPushButton>(dialog, "#CC0000");
             withDialogs([&] { button->click(); }, {[](QWidget* modal) {
@@ -813,9 +850,10 @@ private slots:
                 return true;
             }});
         });
-        QVERIFY(shows("#00dd00"));
-        QVERIFY(::shows(preview, "#00dd00"));
-        QVERIFY(!shows("#cc0000"));
+        QVERIFY(strongest(grid, &QColor::red) < redInGrid);
+        QVERIFY(strongest(preview, &QColor::red) < redInPreview);
+        QVERIFY(strongest(grid, &QColor::green) > greenInGrid);
+        QVERIFY(strongest(preview, &QColor::green) > greenInPreview);
 
         service.changeSettings([](auto* dialog) { byText<QCheckBox>(dialog, "words of Jesus")->setChecked(false); });
         QVERIFY(!marked());

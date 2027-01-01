@@ -107,7 +107,6 @@ private:
     // UI behavior settings
     QCheckBox* m_scrollWheelChangesInputsCheckBox;
     QCheckBox* m_showAllSlidesInGridCheckBox;
-    QComboBox* m_slidePreviewSizeComboBox;
 
     // Appearance settings
     QComboBox* m_themeComboBox;

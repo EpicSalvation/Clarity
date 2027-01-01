@@ -37,6 +37,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QPushButton>
+#include <QSlider>
 #include <QLabel>
 #include <QShortcut>
 #include <QToolBar>
@@ -250,7 +251,8 @@ private:
     void markDirty();
     void markClean();
     void updatePreviewStates();
-    void applySlidePreviewSize(const QString& size);
+    void updateGoLiveButton();
+    void applySlidePreviewWidth(int width);
     void startAutoAdvanceForCurrentSlide();
     int groupAutoAdvance(int flatIndex) const;   ///< Of the item the slide is in; 0 if none
     void updateAutoAdvanceForAudience();   ///< After a display appeared or went away
@@ -278,6 +280,8 @@ private:
     LivePreviewPanel* m_livePreviewPanel;    ///< Right panel live preview
     MediaDrawer* m_mediaDrawer;              ///< Bottom media library drawer
     QPushButton* m_addSlideToGroupBtn;       ///< '+' button for adding slides to a group
+    QPushButton* m_goLiveButton;             ///< Turns the output on and off
+    QSlider* m_previewSizeSlider;            ///< Size of the thumbnails in the grid
     QPushButton* m_backToLiveButton;         ///< Shown while looking at another item
     QSplitter* m_mainSplitter;               ///< Vertical splitter for content + drawer
     QAction* m_toggleMediaDrawerAction;      ///< View menu toggle action

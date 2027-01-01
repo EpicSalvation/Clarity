@@ -219,7 +219,7 @@ Without FFmpeg, video backgrounds will show placeholder thumbnails but still pla
    - Enter text content
    - Adjust text legibility settings as needed
 
-3. **Launch output display**: Click "Launch Output Display"
+3. **Show it on the projector**: Click **Go Live** at the top right (or press `O`). Click it again to turn the output off
    - Opens fullscreen on a screen other than yours; choose a specific one under Settings > Display
    - If that screen is unplugged, the output hides and comes back when the screen does
    - Automatically connects via IPC

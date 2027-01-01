@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SlideGridDelegate.h"
+#include "AppStyle.h"
 #include "PlaylistDelegate.h"
 #include "Core/PresentationModel.h"
 #include "Core/SlidePreviewRenderer.h"
@@ -12,6 +13,9 @@ namespace Clarity {
 
 // Corner radius shared by the thumbnail clip and its indicator borders
 static constexpr qreal kCornerRadius = 6.0;
+
+// Below the thumbnail: slide number and section
+static constexpr int kCaptionHeight = 22;
 
 // Color palette for section types, derived from the label prefix.
 // Duplicated sections share the same label → same color.
@@ -24,8 +28,8 @@ static QColor sectionColor(const QString& label)
     if (lower.startsWith("pre-chorus")) return QColor("#a855f7"); // purple
     if (lower.startsWith("tag"))        return QColor("#ec4899"); // pink
     if (lower.startsWith("intro"))      return QColor("#14b8a6"); // teal
-    if (lower.startsWith("outro"))      return QColor("#ef4444"); // red
-    if (lower.startsWith("ending"))     return QColor("#ef4444"); // red
+    if (lower.startsWith("outro"))      return QColor("#a8a29e"); // stone: red is for what is live
+    if (lower.startsWith("ending"))     return QColor("#a8a29e"); // stone
     if (lower.startsWith("interlude"))  return QColor("#8b5cf6"); // violet
     if (lower.startsWith("vamp"))       return QColor("#f97316"); // orange
     return QColor("#6b7280"); // gray fallback
@@ -33,7 +37,7 @@ static QColor sectionColor(const QString& label)
 
 SlideGridDelegate::SlideGridDelegate(QObject* parent)
     : QStyledItemDelegate(parent)
-    , m_thumbnailSize(160, 90)  // 16:9 aspect ratio
+    , m_thumbnailSize(280, 157)  // 16:9 aspect ratio
     , m_currentSlideIndex(-1)
     , m_spacing(10)
     , m_redLetterColor("#cc0000")
@@ -71,15 +75,14 @@ void SlideGridDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         m_thumbnailSize.height()
     );
 
-    // Check cache for existing thumbnail (keyed by flat index)
-    QPixmap thumbnail;
-    if (m_thumbnailCache.contains(slideIndex)) {
-        thumbnail = m_thumbnailCache.value(slideIndex);
-    } else {
+    // Check cache for existing thumbnail (keyed by flat index). One made for
+    // another screen has the wrong resolution.
+    const qreal ratio = painter->device()->devicePixelRatioF();
+    QPixmap thumbnail = m_thumbnailCache.value(slideIndex);
+    if (thumbnail.isNull() || thumbnail.devicePixelRatio() != ratio) {
         // Render and cache the thumbnail
         SlidePreviewRenderer::RenderOptions renderOptions;
-        renderOptions.showSlideNumber = true;
-        renderOptions.slideNumber = slideIndex + 1;  // 1-based display
+        renderOptions.devicePixelRatio = ratio;
         renderOptions.redLetterColor = m_redLetterColor;
 
         thumbnail = SlidePreviewRenderer::render(slide, m_thumbnailSize, renderOptions);
@@ -97,56 +100,33 @@ void SlideGridDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         painter->restore();
     }
 
-    // Draw section color-coded banner for song slides
-    QString groupLabel = index.data(PresentationModel::GroupLabelRole).toString();
-    int groupIndex = index.data(PresentationModel::GroupIndexRole).toInt();
+    // Caption: colored mark and name of the song section, and the slide number.
+    // Below the thumbnail, because it must not cover the text of the slide.
+    QRect caption(thumbnailRect.left() + 2, thumbnailRect.bottom() + 4,
+                  thumbnailRect.width() - 4, kCaptionHeight);
+    painter->setPen(AppStyle::mutedTextColor());
+    const QString number = QString::number(slideIndex + 1);
+    painter->drawText(caption, Qt::AlignRight | Qt::AlignVCenter, number);
+    caption.setRight(caption.right() - painter->fontMetrics().horizontalAdvance(number) - 8);
 
+    const QString groupLabel = index.data(PresentationModel::GroupLabelRole).toString();
+    const int groupIndex = index.data(PresentationModel::GroupIndexRole).toInt();
     if (groupIndex >= 0 && !groupLabel.isEmpty()) {
-        QColor color = sectionColor(groupLabel);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(sectionColor(groupLabel));
+        painter->drawRoundedRect(QRectF(caption.left(), caption.center().y() - 6, 4, 13), 2, 2);
 
-        // Check if this is the first slide in its section
-        bool isFirstInSection = true;
-        if (index.row() > 0) {
-            QModelIndex prevIndex = index.sibling(index.row() - 1, 0);
-            if (prevIndex.isValid()) {
-                int prevGroupIndex = prevIndex.data(PresentationModel::GroupIndexRole).toInt();
-                if (prevGroupIndex == groupIndex) {
-                    isFirstInSection = false;
-                }
-            }
-        }
-
-        if (isFirstInSection) {
-            // Full-width color-coded banner overlaying the top of the thumbnail
-            int bannerHeight = qMax(14, m_thumbnailSize.height() / 6);
-            QRect bannerRect(thumbnailRect.left(), thumbnailRect.top(),
-                             thumbnailRect.width(), bannerHeight);
-
-            // Clip banner to rounded thumbnail corners
-            painter->save();
-            painter->setRenderHint(QPainter::Antialiasing, true);
-            QPainterPath bannerClip;
-            bannerClip.addRoundedRect(thumbnailRect, kCornerRadius, kCornerRadius);
-            painter->setClipPath(bannerClip);
-
-            QColor bannerColor = color;
-            bannerColor.setAlpha(210);
-            painter->fillRect(bannerRect, bannerColor);
-
-            // Section label text
-            int fontSize = qMax(8, bannerHeight - 5);
-            QFont bannerFont("Arial", fontSize);
-            bannerFont.setBold(true);
-            painter->setFont(bannerFont);
-            painter->setPen(Qt::white);
-            painter->drawText(bannerRect, Qt::AlignCenter, groupLabel);
-            painter->restore();
-        } else {
-            // Continuation slides: thin color strip at top for visual continuity
-            QRect stripRect(thumbnailRect.left(), thumbnailRect.top(),
-                            thumbnailRect.width(), 3);
-            painter->fillRect(stripRect, color);
-        }
+        // Muted if the section began on an earlier slide
+        const QModelIndex previous = index.sibling(index.row() - 1, 0);
+        const bool continued = previous.isValid()
+            && previous.data(PresentationModel::GroupIndexRole).toInt() == groupIndex
+            && previous.data(PresentationModel::GroupLabelRole).toString() == groupLabel;
+        painter->setPen(continued ? AppStyle::mutedTextColor()
+                                  : option.palette.color(QPalette::Text));
+        caption.setLeft(caption.left() + 10);
+        painter->drawText(caption, Qt::AlignLeft | Qt::AlignVCenter,
+                          painter->fontMetrics().elidedText(groupLabel, Qt::ElideRight, caption.width()));
     }
 
     // Draw selection/current indicators on top (rounded to match thumbnail corners)
@@ -157,14 +137,15 @@ void SlideGridDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
 
     // The live slide and the selected slide can be two different ones or the
     // same, so the selection is a ring around the thumbnail that leaves room
-    // for the red border of the live slide inside it.
+    // for the border of the live slide inside it.
     if (isSelected) {
-        painter->setPen(QPen(QColor("#0078d4"), 3));
+        painter->setPen(QPen(AppStyle::accentColor(), 3));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(thumbnailRect.adjusted(-2, -2, 2, 2), kCornerRadius + 2, kCornerRadius + 2);
     }
     if (isCurrentSlide) {
-        painter->setPen(QPen(LIVE_COLOR, 3));
+        // Without an audience it is only the slide that would be shown
+        painter->setPen(QPen(m_liveBadgeShown ? LIVE_COLOR : AppStyle::mutedTextColor(), 3));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(thumbnailRect.adjusted(1, 1, -1, -1), kCornerRadius - 1, kCornerRadius - 1);
         if (m_liveBadgeShown)
@@ -187,8 +168,13 @@ QSize SlideGridDelegate::sizeHint(const QStyleOptionViewItem& option,
     Q_UNUSED(index);
 
     // Return thumbnail size plus spacing
-    return QSize(m_thumbnailSize.width() + m_spacing,
-                 m_thumbnailSize.height() + m_spacing + 5);  // Extra for number label
+    return cellSize() - QSize(m_spacing, 0);
+}
+
+QSize SlideGridDelegate::cellSize() const
+{
+    return QSize(m_thumbnailSize.width() + 2 * m_spacing,
+                 m_thumbnailSize.height() + m_spacing + kCaptionHeight + 6);
 }
 
 void SlideGridDelegate::setThumbnailSize(const QSize& size)

@@ -58,8 +58,11 @@ public:
     bool showAllSlidesInGrid() const;  // Whether to show all slides or just selected item's slides
     void setShowAllSlidesInGrid(bool showAll);
 
-    QString slidePreviewSize() const;  // "small", "medium", "large"
-    void setSlidePreviewSize(const QString& size);
+    static constexpr int MIN_PREVIEW_WIDTH = 160;
+    static constexpr int MAX_PREVIEW_WIDTH = 640;
+    static constexpr int DEFAULT_PREVIEW_WIDTH = 280;
+    int slidePreviewWidth() const;   ///< Of the thumbnails in the slide grid
+    void setSlidePreviewWidth(int width);
 
     // Remote control settings
     bool remoteControlEnabled() const;
@@ -244,7 +247,7 @@ signals:
     void remoteControlSettingsChanged();
     void languageChanged(const QString& languageCode);
     void slideGridModeChanged(bool showAll);
-    void slidePreviewSizeChanged(const QString& size);
+    void slidePreviewWidthChanged(int width);
     void esvApiKeyChanged();
     void apiBibleApiKeyChanged();
     void themeModeChanged(const QString& mode);

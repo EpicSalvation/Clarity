@@ -287,6 +287,11 @@ What is on screen and what the operator is looking at are two different slides.
 - `m_liveSlide` is the slide as the audience sees it. Use it, not `resolvedSlideAt()`, for anything that shows the live slide.
 - After deleting the live slide, `currentSlideRemoved()` is true and the screen is black.
 
+### Look of the control window
+- Red (`LIVE_COLOR`) means "the congregation sees this" and is used for nothing else. Off is gray, warnings are amber.
+- Buttons and sliders of the main window get `Qt::NoFocus`. Space and the arrow keys must always change slides.
+- `SlidePreviewRenderer` lays text out as on a 1080p output and shrinks it. Never use a minimum font size there: lines would break in other places than on the output.
+
 ### Song uses (CCLI report)
 Churches report these numbers for licensing. `ControlWindow::trackSongUsage()` asks every second which song the congregation can read, and `SongUsageTracker` decides whether that is a new use. Anything new that hides or shows the output must be covered by `readableSongId()`. Recording a use must not emit `songUpdated()`.
 

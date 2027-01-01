@@ -586,3 +586,36 @@ QScrollArea {
 QLabel[class="helpText"] {
     color: #9d9d9d;
 }
+
+/* --------------------------------------------------------------------------
+   Go Live button while the congregation sees the output
+   (the accent color of a primary button while it is off)
+   -------------------------------------------------------------------------- */
+QPushButton#goLiveButton[live="true"] {
+    background-color: #dc2626;
+    color: #ffffff;
+    border: 1px solid #dc2626;
+    font-weight: 600;
+}
+QPushButton#goLiveButton[live="true"]:hover {
+    background-color: #b91c1c;
+    border-color: #b91c1c;
+}
+
+/* --------------------------------------------------------------------------
+   Sliders
+   -------------------------------------------------------------------------- */
+QSlider::groove:horizontal {
+    height: 4px;
+    border-radius: 2px;
+    background: #3c3c3c;
+}
+QSlider::handle:horizontal {
+    width: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+    background: #9d9d9d;
+}
+QSlider::handle:horizontal:hover {
+    background: #0078d4;
+}

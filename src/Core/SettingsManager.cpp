@@ -16,7 +16,6 @@ namespace {
 // What the setters accept. The getters check it again: a damaged settings file,
 // or one of a later version, can contain anything.
 const QStringList TRANSITION_TYPES = {"cut", "fade", "slideLeft", "slideRight", "slideUp", "slideDown"};
-const QStringList PREVIEW_SIZES = {"small", "medium", "large"};
 const QStringList LANGUAGES = {"system", "en", "es", "de", "fr"};
 const QStringList THEME_MODES = {"system", "light", "dark"};
 const QStringList REFERENCE_POSITIONS = {"top", "bottom"};
@@ -332,23 +331,22 @@ void SettingsManager::setShowAllSlidesInGrid(bool showAll)
     }
 }
 
-QString SettingsManager::slidePreviewSize() const
+int SettingsManager::slidePreviewWidth() const
 {
-    return readChoice(m_settings, "UI/SlidePreviewSize", "small", PREVIEW_SIZES);
+    // Older versions had three sizes to choose from
+    const QString old = m_settings->value("UI/SlidePreviewSize").toString();
+    const int fallback = old == "small" ? 160 : old == "medium" ? 320 : old == "large" ? 640
+                                                                           : DEFAULT_PREVIEW_WIDTH;
+    return readInt(m_settings, "UI/SlidePreviewWidth", fallback, MIN_PREVIEW_WIDTH, MAX_PREVIEW_WIDTH);
 }
 
-void SettingsManager::setSlidePreviewSize(const QString& size)
+void SettingsManager::setSlidePreviewWidth(int width)
 {
-    if (!PREVIEW_SIZES.contains(size)) {
-        qWarning() << "SettingsManager: Invalid slide preview size:" << size;
-        return;
-    }
-
-    if (slidePreviewSize() != size) {
-        m_settings->setValue("UI/SlidePreviewSize", size);
+    width = qBound(MIN_PREVIEW_WIDTH, width, MAX_PREVIEW_WIDTH);
+    if (slidePreviewWidth() != width) {
+        m_settings->setValue("UI/SlidePreviewWidth", width);
         m_settings->sync();
-        emit slidePreviewSizeChanged(size);
-        qDebug() << "SettingsManager: Slide preview size set to" << size;
+        emit slidePreviewWidthChanged(width);
     }
 }
 
@@ -745,7 +743,7 @@ void SettingsManager::resetToDefaults()
     emit transitionSettingsChanged();
     emit remoteControlSettingsChanged();
     emit languageChanged("system");
-    emit slidePreviewSizeChanged("small");
+    emit slidePreviewWidthChanged(DEFAULT_PREVIEW_WIDTH);
 }
 
 QString SettingsManager::themeMode() const

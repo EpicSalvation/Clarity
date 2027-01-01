@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "LivePreviewWidget.h"
+#include "PlaylistDelegate.h"
 #include "Core/SlidePreviewRenderer.h"
 #include <QPainter>
 #include <QPaintEvent>
 #include <QResizeEvent>
 
 namespace Clarity {
+
+static constexpr int TITLE_HEIGHT = 20;
 
 LivePreviewWidget::LivePreviewWidget(const QString& title, QWidget* parent)
     : QWidget(parent)
@@ -67,9 +70,11 @@ void LivePreviewWidget::paintEvent(QPaintEvent* event)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::TextAntialiasing);
 
-    int titleHeight = 20;
-    QRect titleRect(0, 0, width(), titleHeight);
-    QRect previewRect(0, titleHeight, width(), height() - titleHeight);
+    const QRect titleRect(0, 0, width(), TITLE_HEIGHT);
+    const QRect area(0, TITLE_HEIGHT, width(), height() - TITLE_HEIGHT);
+    QRect previewRect(QPoint(), previewSize());
+    previewRect.moveCenter(area.center());
+    painter.fillRect(area, Qt::black);
 
     // Draw title background
     painter.fillRect(titleRect, QColor("#1f2937"));
@@ -84,7 +89,7 @@ void LivePreviewWidget::paintEvent(QPaintEvent* event)
     // Draw preview area
     if (m_hasSlide) {
         // Update cache if needed
-        if (!m_cacheValid || m_cachedPreview.size() != previewRect.size()) {
+        if (!m_cacheValid || m_cachedPreview.devicePixelRatio() != devicePixelRatioF()) {
             updateCachedPreview();
         }
 
@@ -92,18 +97,14 @@ void LivePreviewWidget::paintEvent(QPaintEvent* event)
             painter.drawPixmap(previewRect.topLeft(), m_cachedPreview);
         }
     } else {
-        // Draw black rectangle with "No Signal" text
-        painter.fillRect(previewRect, Qt::black);
-
         QFont noSignalFont("Arial", 10);
         painter.setFont(noSignalFont);
         painter.setPen(QColor("#6b7280"));  // Gray text
         painter.drawText(previewRect, Qt::AlignCenter, tr("No Signal"));
     }
 
-    // Draw status border around entire widget (green=active, red=inactive)
-    QColor borderColor = m_active ? QColor("#22c55e") : QColor("#ef4444");
-    painter.setPen(QPen(borderColor, 3));
+    // Red only while the congregation sees it
+    painter.setPen(QPen(m_active ? LIVE_COLOR : palette().color(QPalette::Mid), 3));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(rect().adjusted(1, 1, -1, -1));
 }
@@ -120,19 +121,23 @@ void LivePreviewWidget::resizeEvent(QResizeEvent* event)
     m_cacheValid = false;
 }
 
+QSize LivePreviewWidget::previewSize() const
+{
+    return QSize(16, 9).scaled(width(), height() - TITLE_HEIGHT, Qt::KeepAspectRatio);
+}
+
 void LivePreviewWidget::updateCachedPreview()
 {
-    int titleHeight = 20;
-    QSize previewSize(width(), height() - titleHeight);
-
-    if (previewSize.width() <= 0 || previewSize.height() <= 0) {
+    const QSize size = previewSize();
+    if (size.isEmpty()) {
         return;
     }
 
     // Render the preview using the shared renderer
     SlidePreviewRenderer::RenderOptions options;
     options.redLetterColor = m_redLetterColor;
-    m_cachedPreview = SlidePreviewRenderer::render(m_currentSlide, previewSize, options);
+    options.devicePixelRatio = devicePixelRatioF();
+    m_cachedPreview = SlidePreviewRenderer::render(m_currentSlide, size, options);
     m_cacheValid = true;
 }
 

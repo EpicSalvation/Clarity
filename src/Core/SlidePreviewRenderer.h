@@ -24,19 +24,16 @@ public:
      * @brief Options for customizing preview rendering
      */
     struct RenderOptions {
-        bool showSlideNumber;              ///< Show slide number in corner
-        int slideNumber;                   ///< Slide number to display (1-based)
         bool highlighted;                  ///< Draw highlight border
         QColor highlightColor;             ///< Highlight border color
         int highlightBorderWidth;          ///< Highlight border width in pixels
         bool isCurrentSlide;               ///< Special indicator for "live" slide
         QColor currentSlideColor;          ///< "Live" indicator color (green)
         QString redLetterColor;            ///< Color for red letter text (Jesus' words)
+        qreal devicePixelRatio = 1.0;      ///< Of the screen, so that the preview is sharp on it
 
         RenderOptions()
-            : showSlideNumber(false)
-            , slideNumber(0)
-            , highlighted(false)
+            : highlighted(false)
             , highlightColor("#3b82f6")
             , highlightBorderWidth(3)
             , isCurrentSlide(false)
@@ -75,7 +72,7 @@ public:
 private:
     static void drawText(QPainter& painter, const Slide& slide, const QRect& rect,
                          int scaledFontSize, const QString& redLetterColor = "#cc0000");
-    static void drawSlideNumber(QPainter& painter, int slideNumber, const QRect& rect);
+    static QRect textArea(const QRect& rect);   ///< Where the text of a slide without zones goes
     static void drawTextZones(QPainter& painter, const Slide& slide, const QRect& rect,
                               const QString& redLetterColor);
     static void drawHighlight(QPainter& painter, const QRect& rect,

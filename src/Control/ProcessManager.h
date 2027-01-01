@@ -54,6 +54,9 @@ public:
     /// Call when a display has identified itself over IPC: its launch succeeded
     void displayConnected(const QString& clientType);
 
+    /// Whether a display was launched and hasn't connected yet
+    bool isStarting(const QString& clientType) const { return m_starting.contains(clientType); }
+
     /**
      * @brief Relaunch a display that crashed
      * @param waitForOwnScreen The display had a screen other than the
@@ -67,6 +70,9 @@ public:
 signals:
     /// A display could not be started, or never connected after being started
     void launchFailed(const QString& clientType);
+
+    /// The answer of isStarting() has changed for a display
+    void startingChanged();
 
 private:
     bool launch(const QString& clientType, const QStringList& args);
