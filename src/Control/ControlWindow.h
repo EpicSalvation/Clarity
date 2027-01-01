@@ -241,6 +241,7 @@ private:
     /// Every .cly goes through here. Finds its videos and asks about missing songs.
     Presentation* loadPresentation(QJsonObject json, const QString& filePath);
     void applyRedLetterColor();
+    bool usesVideo(const QString& path) const;
     void offerMissingSongs(Presentation* presentation);
     void reportMissingContent(Presentation* presentation, const QStringList& missingVideos);
     void showLoadedPresentation(Presentation* presentation, const QString& filePath);

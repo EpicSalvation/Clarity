@@ -14,6 +14,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QFileDialog>
+#include <QMessageBox>
 #include <QFileInfo>
 #include <QPixmap>
 #include <QBuffer>
@@ -704,6 +705,7 @@ void SlideEditorDialog::setSlide(const Slide& slide)
     m_notesEdit->setPlainText(slide.notes());
 
     m_updatingFromZone = false;
+    m_openedSlide = this->slide();
 }
 
 void SlideEditorDialog::setGroupAutoAdvance(int seconds)
@@ -748,6 +750,16 @@ Slide SlideEditorDialog::slide() const
     s.setOverlayBlur(m_overlayBlurSpinBox->value());
 
     return s;
+}
+
+void SlideEditorDialog::reject()
+{
+    if (slide().toJson() != m_openedSlide.toJson()) {
+        const auto answer = QMessageBox::question(this, windowTitle(), tr("Discard your changes?"),
+                                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Discard) return;
+    }
+    QDialog::reject();
 }
 
 // --- Slot implementations ---

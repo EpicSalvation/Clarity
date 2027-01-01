@@ -373,12 +373,24 @@ void ThemeSelectorDialog::onDeleteTheme()
 
     QString themeName = current->data(Qt::UserRole).toString();
 
+    QString question = QString("Are you sure you want to delete the theme '%1'?").arg(themeName);
+    if (m_settings && m_settings->scriptureThemeOverride()
+        && m_settings->scriptureThemeOverrideName() == themeName) {
+        // See Presentation::resolvedSlideAt()
+        QString next;
+        for (const Theme& theme : m_themeManager->allThemes()) {
+            if (theme.name() != themeName) {
+                next = theme.name();
+                break;
+            }
+        }
+        question += QString("\n\nIt is chosen for all scripture in the settings. "
+                            "All scripture will use the theme '%1' instead.").arg(next);
+    }
+
     QMessageBox::StandardButton reply = QMessageBox::question(
-        this,
-        "Delete Theme",
-        QString("Are you sure you want to delete the theme '%1'?").arg(themeName),
-        QMessageBox::Yes | QMessageBox::No
-    );
+        this, "Delete Theme", question,
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
     if (reply == QMessageBox::Yes) {
         m_themeManager->removeTheme(themeName);

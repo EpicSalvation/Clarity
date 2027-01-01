@@ -13,6 +13,7 @@
 #include "Core/SlidePreviewRenderer.h"
 #include "Core/PresentationItem.h"
 #include "Core/SongItem.h"
+#include "Core/PictureJson.h"
 #include "Core/SavedVideos.h"
 #include "Core/ScriptureItem.h"
 #include "Core/EsvScriptureItem.h"
@@ -215,6 +216,8 @@ ControlWindow::ControlWindow(QWidget* parent)
             m_remoteStatusLabel->setText("");
         }
     });
+
+    m_mediaLibrary->setUsageCheck([this](const QString& path) { return usesVideo(path); });
 
     // Update remote server settings when they change
     connect(m_settingsManager, &SettingsManager::remoteControlSettingsChanged, this, [this]() {
@@ -1512,6 +1515,15 @@ void ControlWindow::onSettings()
     // them now, on purpose, and not at some later unrelated edit.
     m_liveSource = {};
     refreshLive();
+}
+
+bool ControlWindow::usesVideo(const QString& path) const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return false;
+    SharedPictures pictures;
+    const PictureJson::Sharing sharing(pictures);   // only the paths matter here
+    return SavedVideos::isUsed(presentation->toJson(), path);
 }
 
 void ControlWindow::applyRedLetterColor()

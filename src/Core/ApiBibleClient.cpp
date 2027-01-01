@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "ApiBibleClient.h"
+#include "VerseReferences.h"
 #include <QNetworkRequest>
 #include <QUrlQuery>
 #include <QJsonDocument>
@@ -461,8 +462,32 @@ ApiBiblePassage ApiBibleClient::parseSearchResponse(const QJsonObject& root) con
     // Search results can contain "passages" (for reference searches) or "verses" (for keyword searches)
     QJsonArray passagesArray = dataObj["passages"].toArray();
     if (!passagesArray.isEmpty()) {
-        // Reference-based search result - use first passage
-        return parsePassage(passagesArray.first().toObject());
+        // Reference-based: one passage for each reference, e.g. "John 3:16; Romans 5:8"
+        QStringList references;
+        QStringList texts;
+        for (const QJsonValue& value : passagesArray) {
+            ApiBiblePassage part = parsePassage(value.toObject());
+            if (!part.isValid())
+                continue;
+            if (passagesArray.size() > 1) {
+                // Each verse knows its own reference, as the numbers start again
+                QList<int> numbers;
+                for (const ApiBibleVerse& verse : part.verses)
+                    numbers << verse.number;
+                const QStringList verseNames = verseReferences(part.reference, numbers);
+                for (int i = 0; i < part.verses.count(); ++i)
+                    part.verses[i].reference = verseNames[i];
+            }
+            references << part.reference;
+            texts << part.fullText;
+            passage.verses += part.verses;
+            if (passage.copyright.isEmpty())   // of the same Bible, so the same for all
+                passage.copyright = part.copyright;
+        }
+        passage.reference = references.join("; ");
+        passage.fullText = texts.join(' ');
+        passage.verseCount = passage.verses.count();
+        return passage;
     }
 
     // Keyword-based search result

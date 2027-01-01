@@ -40,6 +40,9 @@ public:
     /// Stays open if the song has no title
     void accept() override;
 
+    /// Cancel, Escape or the close button. Asks first if something was changed.
+    void reject() override;
+
 private slots:
     void onSectionSelectionChanged();
     void onSectionTextChanged();

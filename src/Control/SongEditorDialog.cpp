@@ -223,6 +223,28 @@ void SongEditorDialog::accept()
     QDialog::accept();
 }
 
+/// What the user can change in a song, without the spaces and line ends that
+/// the editor cleans up by itself
+static QStringList editableContent(const Song& song)
+{
+    QStringList content{song.title(), song.author(), song.copyright(), song.ccliNumber()};
+    for (const SongSection& section : song.sections())
+        content << section.type << section.label << section.text;
+    for (QString& text : content)
+        text = text.replace("\r\n", "\n").trimmed();
+    return content;
+}
+
+void SongEditorDialog::reject()
+{
+    if (editableContent(song()) != editableContent(m_originalSong)) {
+        const auto answer = QMessageBox::question(this, windowTitle(), tr("Discard your changes?"),
+                                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Discard) return;
+    }
+    QDialog::reject();
+}
+
 void SongEditorDialog::updateSectionList()
 {
     m_sectionList->clear();

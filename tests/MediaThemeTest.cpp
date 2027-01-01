@@ -353,6 +353,29 @@ private slots:
         QVERIFY(library.getImages().isEmpty() && library.getVideos().isEmpty());
     }
 
+    void videoOfTheOpenPresentationIsPointedOut()
+    {
+        ControlWindow window;
+        QMetaObject::invokeMethod(&window, "newPresentation", Qt::DirectConnection);
+        auto* library = window.findChild<MediaLibrary*>();
+        const QString used = library->addVideo(file("waves.mp4", "one"));
+        library->addVideo(file("sky.mp4", "two"));
+        Slide slide;
+        slide.setBackgroundType(Slide::Video);
+        slide.setBackgroundVideoPath(used);
+        window.findChild<PresentationModel*>()->insertItem(1, new SlideGroupItem("Group", {Slide(), slide}));
+
+        MediaLibraryDialog dialog(library, MediaLibrary::Video, nullptr);
+        auto* list = dialog.findChild<QListWidget*>();
+        QCOMPARE(list->count(), 2);
+        for (int i = 0; i < 2; ++i) {
+            list->setCurrentRow(i);
+            QString text;
+            withDialogs([&] { button(&dialog, "Delete")->click(); }, {answer(QMessageBox::No, &text)});
+            QCOMPARE(text.contains("open presentation"), list->item(i)->data(Qt::UserRole).toString() == used);
+        }
+    }
+
     /// After deleting sky.mp4, another sky.mp4 gets the same path
     void thumbnailOfAReplacedVideo()
     {
@@ -570,6 +593,29 @@ private slots:
         QCOMPARE(manager.customThemes().size(), 2);
         withDialogs([&] { button(&selector, "Delete")->click(); }, {answer(QMessageBox::Yes)});
         QCOMPARE(ThemeManager().customThemeNames(), QStringList("Yours"));
+    }
+
+    /// Scripture uses the first theme then, which nobody would expect
+    void deletingTheThemeForScriptureIsPointedOut()
+    {
+        ThemeManager themes;
+        themes.addTheme(custom("Mine"));
+        themes.addTheme(custom("Other"));
+        SettingsManager settings;
+        settings.setScriptureThemeOverrideName("Mine");
+        const auto question = [&](const QString& name) {
+            ThemeSelectorDialog dialog(&themes, &settings);
+            selectTheme(&dialog, name);
+            QString text;
+            withDialogs([&] { button(&dialog, "Delete")->click(); }, {answer(QMessageBox::No, &text)});
+            return text;
+        };
+        QVERIFY(!question("Mine").contains("scripture"));   // chosen, but turned off
+        settings.setScriptureThemeOverride(true);
+        QVERIFY(!question("Other").contains("scripture"));
+        const QString text = question("Mine");
+        QVERIFY2(text.contains("scripture") && text.contains(themes.allThemes().first().name()), qPrintable(text));
+        QVERIFY(themes.hasTheme("Mine"));
     }
 
     /// Scripture silently changed to the first theme in the list

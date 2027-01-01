@@ -949,7 +949,7 @@ private slots:
                     {inSongEditor([](auto* editor) {
                         byPlaceholder<QLineEdit>(editor, "title")->setText("Changed");
                         byPlaceholder<QTextEdit>(editor, "lyrics")->setPlainText("changed");
-                    }, "Cancel")});
+                    }, "Cancel"), answer(QMessageBox::Discard)});
         QCOMPARE(readFile(configDir() + "/songs.json"), before);
         QCOMPARE(library.getSong(id).title(), "Hymn");
         QCOMPARE(dialog.selectedSongId(), id);
@@ -1126,10 +1126,68 @@ private slots:
             byPlaceholder<QTextEdit>(editor, "Notes")->setPlainText("changed");
             byText<QPushButton>(editor, "Cancel")->click();
             return true;
-        }});
+        }, answer(QMessageBox::Discard)});
         QCOMPARE(service.item(0)->toJson(), before);
         QVERIFY(!service.window.findChild<UndoManager*>()->canUndo());
         QVERIFY(!service.window.windowTitle().endsWith('*'));
+    }
+
+    // ---- Closing an editor -------------------------------------------------
+
+    void typedTextIsNotLostByAccident_data()
+    {
+        QTest::addColumn<bool>("song");
+        QTest::newRow("song") << true;
+        QTest::newRow("slide") << false;
+    }
+    void typedTextIsNotLostByAccident()
+    {
+        QFETCH(bool, song);
+        SettingsManager settings;
+        std::unique_ptr<QDialog> editor;
+        if (song) {
+            auto* dialog = new SongEditorDialog;
+            editor.reset(dialog);
+            dialog->setSong(hymn());
+        } else {
+            auto* dialog = new SlideEditorDialog(&settings, nullptr, nullptr);
+            editor.reset(dialog);
+            dialog->setSlide(plain("Text"));
+        }
+        editor->show();
+        auto* text = byPlaceholder<QTextEdit>(editor.get(), song ? "lyrics" : "slide text");
+        text->setPlainText("typed for an hour");
+        withDialogs([&] { QTest::keyClick(editor.get(), Qt::Key_Escape); }, {answer(QMessageBox::Cancel)});
+        QVERIFY(editor->isVisible());
+        QCOMPARE(text->toPlainText(), "typed for an hour");
+        withDialogs([&] { editor->close(); }, {answer(QMessageBox::Cancel)});
+        QVERIFY(editor->isVisible());
+        withDialogs([&] { byText<QPushButton>(editor.get(), "Cancel")->click(); }, {answer(QMessageBox::Discard)});
+        QVERIFY(!editor->isVisible());
+        QCOMPARE(editor->result(), int(QDialog::Rejected));
+    }
+
+    void unchangedEditorsCloseWithoutAQuestion()
+    {
+        SettingsManager settings;
+        Song song = hymn();
+        song.setTitle(" Hymn ");   // spaces are removed, which isn't a change
+        song.setSections({{"verse", "Verse 1", "one\n"}, {"interlude", "Interlude", " la\r\nla"}});
+        SongEditorDialog songEditor;
+        songEditor.setSong(song);
+        sectionList(&songEditor)->setCurrentRow(1);
+        SongEditorDialog newSong;
+        SlideEditorDialog slideEditor(&settings, nullptr, nullptr);
+        Slide slide = plain("A\nB");
+        slide.setFontSize(200);
+        slide.setSlideTemplate(SlideTemplate::Title);
+        slide.setTextZones(Slide::createTemplateZones(SlideTemplate::Title));
+        slideEditor.setSlide(slide);
+        for (QDialog* dialog : std::initializer_list<QDialog*>{&songEditor, &newSong, &slideEditor}) {
+            dialog->show();
+            withDialogs([&] { byText<QPushButton>(dialog, "Cancel")->click(); }, {});
+            QVERIFY(!dialog->isVisible());
+        }
     }
 
     // ---- Clone format ------------------------------------------------------

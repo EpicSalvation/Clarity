@@ -45,6 +45,9 @@ public:
     void setGroupAutoAdvance(int seconds);
     Slide slide() const;
 
+    /// Cancel, Escape or the close button. Asks first if something was changed.
+    void reject() override;
+
 private slots:
     void onTemplateChanged(int index);
     void onBackgroundTypeChanged(int index);
@@ -148,6 +151,7 @@ private:
 
     // Current slide data
     Slide m_slide;
+    Slide m_openedSlide;   ///< As the dialog shows it before any change
 
     /// The gradient controls round to whole percent, so their values are only
     /// used if the user has changed one

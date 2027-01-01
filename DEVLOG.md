@@ -4,6 +4,40 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Open Questions of the Test Sets
+
+### Summary
+Five small problems found while writing the tests, which needed a decision first: text lost by pressing Escape, two warnings that didn't say enough, passages missing from API.Bible, and the export of the CCLI report.
+
+### Work Completed
+- **Song and slide editors:** Cancel, Escape and the close button ask before discarding changes. Without changes they close at once, as before.
+- **Deleting a theme** that is chosen for all scripture in the settings: the question says so, and which theme scripture will use instead.
+- **Deleting a video:** the question says if the open presentation uses it.
+- **API.Bible:** of "John 3:16; Romans 5:8", only the first passage was inserted. All are now, each slide with its own reference.
+- **CCLI report:** Excel showed accents wrong in the CSV file. "Last 30 days" and "Last 90 days" covered a day too many. A report that couldn't be written completely was announced as exported; an earlier file is kept in that case.
+
+### Technical Decisions
+- The limit of 500 ESV verses keeps counting the open presentation only, not other saved files.
+- `MediaLibrary::setUsageCheck()` asks the control window about a video, so the dialogs in between don't have to know the presentation.
+- The default button of the theme question is No now, as for media.
+
+### Testing
+- New tests in `SettingsDialogTest`, `MediaThemeTest`, `OnlineBibleTest` and `CcliReportTest`. They failed before the changes. A full disk during the CCLI export is not tested.
+- Full suite on Windows.
+
+### Issues/Blockers
+- A video that is only chosen in the slide editor, but not saved with OK yet, isn't counted as used.
+- New texts are not translated yet.
+- API.Bible with several passages was only tested with made-up replies.
+
+### Next Steps
+- Pull request. Then: let a single slide of a timed group wait for the operator, and run the tests on GitHub (Windows).
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Settings and Dialog Tests
 
 ### Summary

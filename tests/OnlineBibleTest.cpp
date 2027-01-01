@@ -598,6 +598,29 @@ private slots:
         QCOMPARE(verses[0].text, "Line one,\nline two.");
     }
 
+    /// Only the first one was used
+    void severalPassages()
+    {
+        const auto passage = [](const QString& reference, const QString& content, const QString& copyright) {
+            return QJsonObject{{"reference", reference}, {"content", content}, {"copyright", copyright}};
+        };
+        const ApiBiblePassage found = searchApiBible(json({{"data", QJsonObject{{"passages", QJsonArray{
+            passage("John 3:16-17", verseNumber(16) + "One." + verseNumber(17) + "Two.", ""),
+            passage("John 3:20", verseNumber(20) + "Three.", "(C) AAA"),
+            passage("Romans 5", verseNumber(1) + "Four.", "(C) AAA")}}}}}));
+        QCOMPARE(asText(found.verses), QStringList({"16|One.", "17|Two.", "20|Three.", "1|Four."}));
+        QCOMPARE(found.reference, "John 3:16-17; John 3:20; Romans 5");
+        QCOMPARE(found.fullText, "One. Two. Three. Four.");
+        QCOMPARE(found.verseCount, 4);
+        QCOMPARE(found.copyright, "(C) AAA");
+
+        ApiBibleScriptureItem item(found);
+        item.setBibleAbbreviation("ASV");
+        item.setIncludeVerseReferences(true);
+        QCOMPARE(referenceLines(item), QStringList({"John 3:16 (ASV)", "John 3:17 (ASV)",
+                                                    "John 3:20 (ASV)", "Romans 5:1 (ASV)"}));
+    }
+
     void keywordSearch()
     {
         const ApiBiblePassage passage = searchApiBible(json({{"data", QJsonObject{{"verses", QJsonArray{
