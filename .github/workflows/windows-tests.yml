@@ -23,9 +23,11 @@ env:
   # 6.10 or later: SlideFilterProxyModel uses endFilterChange().
   QT_VERSION: 6.10.2
 
+# Not bash: Git's bash puts its own MinGW folder before everything else in PATH.
+# Programs built here would load the C++ library from there and not start.
 defaults:
   run:
-    shell: bash
+    shell: pwsh
 
 jobs:
   test:
@@ -47,8 +49,9 @@ jobs:
         if: steps.qt-cache.outputs.cache-hit != 'true'
         run: |
           pipx install aqtinstall==3.3.0
-          aqt install-qt windows desktop "$QT_VERSION" win64_mingw \
+          aqt install-qt windows desktop $env:QT_VERSION win64_mingw `
               -m qtmultimedia qtwebsockets --outputdir C:/Qt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           aqt install-tool windows desktop tools_mingw1310 --outputdir C:/Qt
 
       # Saved right away, so that it is there for the next try if a test fails
@@ -62,15 +65,16 @@ jobs:
       # Tests find the Qt libraries through PATH
       - name: Use this Qt and compiler
         run: |
-          echo "C:\\Qt\\$QT_VERSION\\mingw_64\\bin" >> "$GITHUB_PATH"
-          echo "C:\\Qt\\Tools\\mingw1310_64\\bin" >> "$GITHUB_PATH"
+          "C:\Qt\$env:QT_VERSION\mingw_64\bin" >> $env:GITHUB_PATH
+          "C:\Qt\Tools\mingw1310_64\bin" >> $env:GITHUB_PATH
 
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_C_COMPILER=C:/Qt/Tools/mingw1310_64/bin/gcc.exe \
-                -DCMAKE_CXX_COMPILER=C:/Qt/Tools/mingw1310_64/bin/g++.exe \
-                -DCMAKE_PREFIX_PATH="C:/Qt/$QT_VERSION/mingw_64"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+                -DCMAKE_C_COMPILER=C:/Qt/Tools/mingw1310_64/bin/gcc.exe `
+                -DCMAKE_CXX_COMPILER=C:/Qt/Tools/mingw1310_64/bin/g++.exe `
+                "-DCMAKE_PREFIX_PATH=C:/Qt/$env:QT_VERSION/mingw_64"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --parallel
 
       # Tests that share storage never overlap, see tests/CMakeLists.txt
