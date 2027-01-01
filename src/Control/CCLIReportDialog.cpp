@@ -47,7 +47,7 @@ void CCLIReportDialog::setupUI()
             this, &CCLIReportDialog::onDateRangePresetChanged);
     dateLayout->addWidget(m_dateRangePreset);
 
-    dateLayout->addSpacing(20);
+    dateLayout->addSpacing(16);
 
     dateLayout->addWidget(new QLabel("From:"));
     m_fromDate = new QDateEdit(this);

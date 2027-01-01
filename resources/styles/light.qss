@@ -113,6 +113,19 @@ QToolBar {
     padding: 4px 6px;
     spacing: 2px;
 }
+QToolBar QToolButton {
+    padding: 6px 10px;
+}
+QPushButton::menu-indicator,
+QToolButton::menu-indicator {
+    image: url(:/icons/qss/chevron-down-light.svg);
+    subcontrol-position: right center;
+    width: 10px;
+    right: 6px;
+}
+QToolButton#addSlideMenuButton {
+    padding-right: 22px;
+}
 QToolBar::separator {
     background: #c8c8c8;
     width: 1px;
@@ -465,18 +478,20 @@ QTabBar::tab:selected {
    Group Boxes
    -------------------------------------------------------------------------- */
 QGroupBox {
-    border: 1px solid #d9d9d9;
-    border-radius: 6px;
-    margin-top: 14px;
-    padding-top: 8px;
+    border: none;
+    margin-top: 24px;
     font-weight: 600;
+}
+/* without a title */
+QGroupBox[flat="true"] {
+    margin-top: 0;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
     left: 8px;
-    padding: 0 5px;
-    color: #6e6e6e;
+    top: 4px;
+    color: #1a1a1a;
 }
 
 /* --------------------------------------------------------------------------
@@ -586,12 +601,14 @@ QLabel[class="helpText"] {
    Go Live button while the congregation sees the output
    (the accent color of a primary button while it is off)
    -------------------------------------------------------------------------- */
+QPushButton#ndiButton[live="true"],
 QPushButton#goLiveButton[live="true"] {
     background-color: #dc2626;
     color: #ffffff;
     border: 1px solid #dc2626;
     font-weight: 600;
 }
+QPushButton#ndiButton[live="true"]:hover,
 QPushButton#goLiveButton[live="true"]:hover {
     background-color: #b91c1c;
     border-color: #b91c1c;

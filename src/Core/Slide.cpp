@@ -524,6 +524,14 @@ QString Slide::textZonesJson() const
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
 }
 
+QList<TextZone> Slide::newTemplateZones(SlideTemplate tmpl, bool referenceAtBottom)
+{
+    QList<TextZone> zones = createTemplateZones(tmpl, referenceAtBottom);
+    for (TextZone& zone : zones)
+        zone.fontSize = zone.fontSize * DEFAULT_FONT_SIZE / 48;
+    return zones;
+}
+
 QList<TextZone> Slide::createTemplateZones(SlideTemplate tmpl, bool referenceAtBottom)
 {
     QList<TextZone> zones;

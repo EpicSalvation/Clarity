@@ -105,6 +105,11 @@ public:
     // Apply theme to a slide
     void applyToSlide(Slide& slide) const;
 
+    /// When the user applies the theme: a built-in theme changes the look of a
+    /// slide but not its text size. Themes of the user set the size as well.
+    void applyByUser(Slide& slide) const;
+    int textSizeOver(int currentSize) const { return m_isBuiltIn ? currentSize : m_bodyFontSize; }
+
     // Create a new slide with this theme's styling
     Slide createSlide(const QString& text) const;
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "ThemeSelectorDialog.h"
+#include "VerticalScrollArea.h"
 #include "ThemeEditorDialog.h"
 #include "Core/SettingsManager.h"
 #include <QVBoxLayout>
@@ -11,7 +12,6 @@
 #include <QPainter>
 #include <QLinearGradient>
 #include <QRadialGradient>
-#include <QScrollArea>
 #include <QtMath>
 
 namespace Clarity {
@@ -45,9 +45,7 @@ void ThemeSelectorDialog::setupUI()
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
 
     // Scroll area for the content
-    QScrollArea* scrollArea = new QScrollArea(this);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
+    auto* scrollArea = new VerticalScrollArea(this);
 
     // Container widget for scroll area
     QWidget* scrollContent = new QWidget();
@@ -412,6 +410,11 @@ void ThemeSelectorDialog::onDuplicateTheme()
     // Create a copy with a new name
     Theme duplicateTheme = originalTheme;
     duplicateTheme.setBuiltIn(false);
+    if (originalTheme.isBuiltIn()) {
+        // Those don't change the text size, but a theme of the user does
+        duplicateTheme.setTitleFontSize(96);
+        duplicateTheme.setBodyFontSize(DEFAULT_FONT_SIZE);
+    }
 
     // Generate a unique name
     QString baseName = originalTheme.name() + " Copy";

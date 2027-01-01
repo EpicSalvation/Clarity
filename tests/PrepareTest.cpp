@@ -236,8 +236,8 @@ public:
 
     void setOutputVisible(bool visible)
     {
-        output.sendMessage({{"type", "screenStatus"}, {"clientType", "output"},
-                            {"available", true}, {"visible", visible}});
+        sendAndWait(output, window, {{"type", "screenStatus"}, {"clientType", "output"},
+                                     {"available", true}, {"visible", visible}});
         QTest::qWait(30);
     }
 
@@ -723,7 +723,7 @@ private slots:
         service.insertGroup();   // makes the playlist measure its entries again
         service.settle();
         const QRect entry = list->visualRect(list->model()->index(Service::SONG, 0));
-        QVERIFY(entry.width() > list->viewport()->width());
+        QCOMPARE(entry.width(), list->viewport()->width());   // shortened, no sideways scrolling
         service.clickItem(Service::SONG);
         QVERIFY(hasRed(service.grid(), service.inGrid("one")));
         QVERIFY(!hasRed(service.grid(), service.inGrid("chorus")));

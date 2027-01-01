@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QIcon>
 #include <QStyledItemDelegate>
 
 namespace Clarity {
@@ -15,7 +16,7 @@ inline const QColor LIVE_COLOR{"#dc2626"};
 QRect drawLiveBadge(QPainter* painter, const QRect& rect, int height);
 
 /**
- * @brief The usual playlist entry, plus a badge on the item that is live.
+ * @brief A playlist entry: what it is, its name, and a badge if it is live.
  *
  * The selection only says what the operator is looking at, so the live item
  * needs a mark of its own.
@@ -24,15 +25,22 @@ class PlaylistDelegate : public QStyledItemDelegate {
     Q_OBJECT
 
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    explicit PlaylistDelegate(QObject* parent = nullptr);
 
     void setLiveItem(int row) { m_liveItem = row; }   ///< -1 for none
     void setLiveBadgeShown(bool shown) { m_liveBadgeShown = shown; }   ///< Off if there is no output
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override;
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+
+protected:
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override;
 
 private:
+    bool hasBadge(const QModelIndex& index) const { return m_liveBadgeShown && index.row() == m_liveItem; }
+
+    QIcon m_songIcon, m_scriptureIcon, m_slideIcon, m_groupIcon;
     int m_liveItem = -1;
     bool m_liveBadgeShown = false;
 };

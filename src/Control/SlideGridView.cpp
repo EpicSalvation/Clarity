@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SlideGridView.h"
+#include "AppStyle.h"
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDragLeaveEvent>
@@ -144,7 +145,7 @@ void SlideGridView::paintEvent(QPaintEvent* event)
             QPainter painter(viewport());
             painter.setRenderHint(QPainter::Antialiasing, false);
             // Green border for single slide, accent blue for whole group
-            QColor color = m_mediaApplyToGroup ? QColor("#0078d4") : QColor("#22c55e");
+            QColor color = m_mediaApplyToGroup ? AppStyle::accentColor() : QColor("#22c55e");
             QPen pen(color, 3);
             painter.setPen(pen);
             painter.setBrush(Qt::NoBrush);
@@ -181,7 +182,7 @@ void SlideGridView::paintEvent(QPaintEvent* event)
     QPainter painter(viewport());
     painter.setRenderHint(QPainter::Antialiasing, false);
 
-    QPen pen(QColor("#0078d4"), 3);
+    QPen pen(AppStyle::accentColor(), 3);
     painter.setPen(pen);
 
     int x = drawAtRightEdge ? itemRect.right() + 1 : itemRect.left() - 1;

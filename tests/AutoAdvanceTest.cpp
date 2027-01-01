@@ -29,6 +29,7 @@
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QSignalSpy>
@@ -63,8 +64,13 @@ public:
     }
     void setVisible(bool visible)
     {
-        client.sendMessage({{"type", "screenStatus"}, {"clientType", client.clientType()},
-                            {"available", true}, {"visible", visible}});
+        QWidget* window = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets())
+            if (qobject_cast<ControlWindow*>(widget))
+                window = widget;
+        QVERIFY(window);
+        sendAndWait(client, *window, {{"type", "screenStatus"}, {"clientType", client.clientType()},
+                                     {"available", true}, {"visible", visible}});
         QTest::qWait(50);
     }
     /// The last countdown it was told about
@@ -422,12 +428,14 @@ private slots:
         QCOMPARE(service.groupTime(1), 9);
     }
 
-    void groupTimeIsInTheSlideMenu()
+    void groupTimeIsInTheEditMenu()
     {
         Service service({});
-        for (QAction* action : service.window.findChildren<QAction*>())
-            if (action->text().remove('&') == "Set Auto-Advance for Group...")
-                return;
+        for (QMenu* menu : service.window.findChildren<QMenu*>())
+            if (menu->title().remove('&') == "Auto-Advance")
+                for (QAction* action : menu->actions())
+                    if (action->text().remove('&') == "For Whole Item...")
+                        return;
         QFAIL("not found");
     }
 

@@ -7,6 +7,7 @@
 #include "Core/SongLibrary.h"
 #include "Core/Slide.h"
 #include <QDialog>
+#include <QGroupBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTextEdit>
@@ -35,12 +36,17 @@ class SongLibraryDialog : public QDialog {
     Q_OBJECT
 
 public:
+    enum Mode {
+        Manage,   ///< Import, create, edit and delete songs
+        Pick      ///< Choose one for the presentation
+    };
+
     /**
      * @brief Construct song library dialog
      * @param library Pointer to SongLibrary (must remain valid during dialog lifetime)
      * @param parent Parent widget
      */
-    explicit SongLibraryDialog(SongLibrary* library, QWidget* parent = nullptr);
+    explicit SongLibraryDialog(SongLibrary* library, QWidget* parent = nullptr, Mode mode = Manage);
 
     /**
      * @brief Get the slides created from selected song
@@ -76,12 +82,14 @@ public:
                          const QString& fontFamily, int fontSize);
 
 protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragLeaveEvent(QDragLeaveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
 private slots:
     void onSearch();
+    void onManageLibrary();
     void onSongSelectionChanged();
     void onSongDoubleClicked(QListWidgetItem* item);
     void onImport();
@@ -97,6 +105,7 @@ private slots:
 
 private:
     void setupUI();
+    void selectSong(int id);
     void populateSongList(const QList<Song>& songs);
     void showSongDetails(const Song& song);
     QList<Slide> createSlidesFromSong(const Song& song) const;
@@ -105,10 +114,10 @@ private:
 
     // Library reference
     SongLibrary* m_library;
+    Mode m_mode;
 
     // Search controls
     QLineEdit* m_searchEdit;
-    QPushButton* m_searchButton;
     QComboBox* m_filterCombo;
     QPushButton* m_ccliReportButton;
 
@@ -126,6 +135,9 @@ private:
     QTextEdit* m_lyricsPreview;
 
     // Library management buttons
+    QWidget* m_libraryButtons;
+    QGroupBox* m_detailsGroup;
+    QGroupBox* m_optionsGroup;
     QPushButton* m_importButton;
     QPushButton* m_batchImportButton;
     QPushButton* m_newButton;

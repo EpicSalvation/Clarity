@@ -106,6 +106,20 @@ void Theme::applyToSlide(Slide& slide) const
     slide.setDropShadowBlur(m_dropShadowBlur);
 }
 
+void Theme::applyByUser(Slide& slide) const
+{
+    const Slide before = slide;
+    applyToSlide(slide);
+    if (!m_isBuiltIn) return;
+
+    slide.setFontSize(before.fontSize());
+    QList<TextZone> zones = slide.textZones();
+    const QList<TextZone> old = before.textZones();
+    for (int i = 0; i < zones.size(); ++i)
+        zones[i].fontSize = old[i].fontSize;
+    slide.setTextZones(zones);
+}
+
 Slide Theme::createSlide(const QString& text) const
 {
     Slide slide;

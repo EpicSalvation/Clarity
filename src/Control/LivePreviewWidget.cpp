@@ -23,6 +23,11 @@ LivePreviewWidget::LivePreviewWidget(const QString& title, QWidget* parent)
     setMinimumSize(160, 110);  // 160x90 preview + 20 for title
 }
 
+int LivePreviewWidget::heightForSlide(int width)
+{
+    return TITLE_HEIGHT + width * 9 / 16;
+}
+
 void LivePreviewWidget::setSlide(const Slide& slide)
 {
     m_currentSlide = slide;
@@ -76,15 +81,12 @@ void LivePreviewWidget::paintEvent(QPaintEvent* event)
     previewRect.moveCenter(area.center());
     painter.fillRect(area, Qt::black);
 
-    // Draw title background
-    painter.fillRect(titleRect, QColor("#1f2937"));
-
     // Draw title text
-    QFont titleFont("Arial", 9);
+    QFont titleFont = font();
     titleFont.setBold(true);
     painter.setFont(titleFont);
-    painter.setPen(Qt::white);
-    painter.drawText(titleRect, Qt::AlignCenter, m_title);
+    painter.setPen(palette().color(QPalette::WindowText));
+    painter.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, m_title);
 
     // Draw preview area
     if (m_hasSlide) {
@@ -100,13 +102,13 @@ void LivePreviewWidget::paintEvent(QPaintEvent* event)
         QFont noSignalFont("Arial", 10);
         painter.setFont(noSignalFont);
         painter.setPen(QColor("#6b7280"));  // Gray text
-        painter.drawText(previewRect, Qt::AlignCenter, tr("No Signal"));
+        painter.drawText(previewRect, Qt::AlignCenter, m_emptyText);
     }
 
     // Red only while the congregation sees it
     painter.setPen(QPen(m_active ? LIVE_COLOR : palette().color(QPalette::Mid), 3));
     painter.setBrush(Qt::NoBrush);
-    painter.drawRect(rect().adjusted(1, 1, -1, -1));
+    painter.drawRect(area.adjusted(1, 1, -1, -1));
 }
 
 void LivePreviewWidget::mouseDoubleClickEvent(QMouseEvent* event)

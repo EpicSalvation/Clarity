@@ -60,7 +60,8 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Multiple import formats**: OpenLyrics XML, SongSelect TXT, SongSelect USR
 - **Batch import** with duplicate detection by CCLI number
 - **Drag & drop** import support
-- **Search** by title, author, lyrics, or CCLI number
+- **Search** by title, author, lyrics, or CCLI number; Enter adds the first match
+- **Song library window** (View menu) to import, create, edit and delete songs
 - **Usage tracking** for CCLI reporting: a song counts once per service, after its lyrics were on the output or livestream for 10 seconds
 - **CCLI Report generator** with date range filtering and CSV/text export
 - **SongSelect search** opens browser search on Google or SongSelect directly
@@ -103,7 +104,7 @@ Clarity now includes comprehensive presentation features suitable for worship se
 - **Global undo/redo** for all presentation edits
 - **Presenter notes** for each slide
 - **Confidence monitor** support
-- **Slide auto-advance** with per-slide and group-level timers (Slide menu, or right-click a slide)
+- **Slide auto-advance** with per-slide and group-level timers (Edit menu, or right-click a slide)
 - Save/load presentations (.cly format)
 - **Crash recovery** - unsaved work is backed up within seconds and offered again after a crash
 - **Sleep prevention** - Windows and macOS keep the computer and projector on while the output is showing

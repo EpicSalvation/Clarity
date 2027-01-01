@@ -4,6 +4,73 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2027-01-01 - UI Refresh, Step 3: Dialogs and Slide Editor
+
+### Summary
+Adding a song is typing part of its title and pressing Enter. Dialogs no longer scroll sideways, have fewer frames, and the slide editor shows settings only for effects that are on.
+
+### Work Completed
+- **Add Song**: search field, list and lyrics. The first match is selected, the arrow keys work while typing, Enter adds. Options are behind a button.
+- **Song Library**: importing, creating, editing and deleting songs, the filter and the CCLI report are in a window of their own (Manage Songs in the first one, or View > Song Library). A song created there is selected afterwards. Double-clicking edits.
+- **No sideways scrolling** in the settings, themes, theme editor and slide editor (`VerticalScrollArea`).
+- **Slide editor**: effects take one line until they are on, no empty space below the background color, icons for alignment and lists. The extra size buttons are gone; the size field has its own.
+- **Look**: group boxes without frames, spacing of 4, 8, 16 or 24, one accent color.
+
+### Issues Fixed
+- The editor drew the drop shadow far from the text: the padding of the style sheet moved the text, not the shadow.
+- Enter in the search field of the song library pressed the first button.
+
+### Testing
+- New tests in `SettingsDialogTest`: picking with the keyboard, no match, options, managing, every scroll area at the smallest dialog size, effects.
+- Full suite, and screenshots in the dark and light theme.
+- A test failed on GitHub only: it gave the control window 30 ms to receive a message. `sendAndWait()` in `TestSupport.h` waits until it was received; three test programs use it.
+
+### Issues/Blockers
+- Not tried with a real projector. New texts aren't translated.
+
+### Next Steps
+- Try it in a service. Translate the new texts.
+
+### Commit(s)
+Branch: `claude/ui-refresh-step2`
+
+---
+
+## 2027-01-01 - UI Refresh, Step 2: Toolbar, Menus, Playlist, Right Panel, Text Size
+
+### Summary
+The commands of the main window can be found without training: buttons with names, four menus instead of six, and right-clicking. New slides have larger text.
+
+### Work Completed
+- **Toolbar**: Add Song, Add Scripture and Add Slide, with names. Layouts, slide groups and imports are in the menu of Add Slide.
+- **Menus**: File, Edit, View, Help. Themes and auto-advance are submenus of Edit, and the right-click menu of a slide has the same ones. Removing ESV text is in the settings, next to the number of verses.
+- **Playlist**: its width can be changed and is kept, icons show what an item is, long names are shortened. Right-click to move, theme or remove an item. The four small buttons are gone.
+- **Right panel**: what is on screen and what comes next. Black is a button; white, hide text and hide background are under More, which then says what is hidden. Timer buttons only show with a confidence monitor.
+- **Text size 72 for new slides** (was 48). Songs and passages that don't fit at 72 get smaller text, but never below 48.
+
+### Technical Decisions
+- The constructors and the fallback for files stay at 48. A saved song without a style of its own has no size in the file and would have changed.
+- The output doesn't shrink text, so the size is chosen when something is added (`SlidePreviewRenderer::fittingFontSize()`).
+- Built-in themes no longer change the text size when applied. They all set 48 and would have undone the new default. Themes of the user still set it.
+- The "next" preview shows what the Next command would show, also after the live slide was deleted and while the screen is black.
+- The confidence monitor preview is gone. It repeated the two slides in a smaller size.
+
+### Testing
+- New `MainWindowTest`: each shortcut exists exactly once, playlist, right panel, text size, and that saved presentations keep their size.
+- Full suite: 27 of 27. Screenshots in the dark and light theme.
+
+### Issues/Blockers
+- Scripture with a built-in theme chosen in the settings still has that theme's size (44 to 48).
+- Not tried with a real projector. The new texts aren't translated yet.
+
+### Next Steps
+- Step 3: dialogs and slide editor.
+
+### Commit(s)
+Branch: `claude/ui-refresh-step2`
+
+---
+
 ## 2027-01-01 - UI Refresh, Step 1: Go Live, Colors, Thumbnails
 
 ### Summary

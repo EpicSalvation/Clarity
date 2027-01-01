@@ -12,6 +12,8 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QJsonObject>
+#include <QTest>
 #include <QString>
 
 /**
@@ -41,6 +43,21 @@ inline void isolateStorage(bool keepSettings = false)
     Clarity::IpcServer::serverName = "clarity-ipc-" + program;
     if (!keepSettings)
         QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).clear();
+}
+
+/// Sends @p message and waits until the control window has handled it. A fixed
+/// wait is too short when the computer is busy.
+template <typename Client>
+void sendAndWait(Client& client, const QObject& window, const QJsonObject& message)
+{
+    auto* server = window.findChild<Clarity::IpcServer*>();
+    bool handled = false;
+    const auto connection = QObject::connect(server, &Clarity::IpcServer::messageReceived, server,
+        [&](QLocalSocket*, const QJsonObject& received) { handled |= received == message; });
+    client.sendMessage(message);
+    const bool inTime = QTest::qWaitFor([&] { return handled; });
+    QObject::disconnect(connection);
+    QVERIFY2(inTime, "The control window didn't receive the message");
 }
 
 /// Folder holding songs.json, slidegroups.json and themes.json.

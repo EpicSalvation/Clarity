@@ -19,23 +19,25 @@
 #include <QTimer>
 #include <QUrl>
 #include <QDate>
+#include <QKeyEvent>
 #include <QDebug>
 
 namespace Clarity {
 
-SongLibraryDialog::SongLibraryDialog(SongLibrary* library, QWidget* parent)
+SongLibraryDialog::SongLibraryDialog(SongLibrary* library, QWidget* parent, Mode mode)
     : QDialog(parent)
     , m_library(library)
+    , m_mode(mode)
     , m_selectedSongId(0)
     , m_backgroundColor(QColor("#1e3a8a"))
     , m_textColor(QColor("#ffffff"))
     , m_fontFamily("Arial")
-    , m_fontSize(48)
+    , m_fontSize(DEFAULT_FONT_SIZE)
     , m_dropOverlay(nullptr)
 {
     setupUI();
 
-    setWindowTitle(tr("Song Library"));
+    setWindowTitle(m_mode == Pick ? tr("Add Song") : tr("Song Library"));
     resize(800, 600);
 
     // Enable drag & drop
@@ -61,17 +63,10 @@ void SongLibraryDialog::setupUI()
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setPlaceholderText("Search by title, author, or lyrics...");
     m_searchEdit->setClearButtonEnabled(true);
-    connect(m_searchEdit, &QLineEdit::returnPressed, this, &SongLibraryDialog::onSearch);
+    m_searchEdit->installEventFilter(this);   // for the arrow keys
     connect(m_searchEdit, &QLineEdit::textChanged, this, &SongLibraryDialog::onSearch);
     searchLayout->addWidget(m_searchEdit);
 
-    m_searchButton = new QPushButton("Search", this);
-    connect(m_searchButton, &QPushButton::clicked, this, &SongLibraryDialog::onSearch);
-    searchLayout->addWidget(m_searchButton);
-
-    searchLayout->addSpacing(10);
-
-    searchLayout->addWidget(new QLabel("Filter:"));
     m_filterCombo = new QComboBox(this);
     m_filterCombo->addItem("All Songs", "all");
     m_filterCombo->addItem("Used This Month", "month");
@@ -81,8 +76,6 @@ void SongLibraryDialog::setupUI()
     connect(m_filterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &SongLibraryDialog::onFilterChanged);
     searchLayout->addWidget(m_filterCombo);
-
-    searchLayout->addStretch();
 
     m_ccliReportButton = new QPushButton("CCLI Report...", this);
     m_ccliReportButton->setToolTip("Generate CCLI usage report for licensing");
@@ -110,7 +103,9 @@ void SongLibraryDialog::setupUI()
     listLayout->addWidget(m_songList);
 
     // Library management buttons
-    QHBoxLayout* libButtonLayout = new QHBoxLayout();
+    m_libraryButtons = new QWidget(this);
+    QHBoxLayout* libButtonLayout = new QHBoxLayout(m_libraryButtons);
+    libButtonLayout->setContentsMargins(0, 0, 0, 0);
 
     m_importButton = new QPushButton("Import...", this);
     m_importButton->setToolTip("Import song from file (OpenLyrics XML, SongSelect TXT/USR)");
@@ -144,7 +139,7 @@ void SongLibraryDialog::setupUI()
     connect(m_deleteButton, &QPushButton::clicked, this, &SongLibraryDialog::onDeleteSong);
     libButtonLayout->addWidget(m_deleteButton);
 
-    listLayout->addLayout(libButtonLayout);
+    listLayout->addWidget(m_libraryButtons);
     splitter->addWidget(listWidget);
 
     // Right side: Song details
@@ -153,7 +148,7 @@ void SongLibraryDialog::setupUI()
     detailsLayout->setContentsMargins(0, 0, 0, 0);
 
     // Song metadata
-    QGroupBox* metadataGroup = new QGroupBox("Song Details", this);
+    QGroupBox* metadataGroup = m_detailsGroup = new QGroupBox("Song Details", this);
     QFormLayout* metadataLayout = new QFormLayout(metadataGroup);
 
     // Helper to configure detail labels: clip text, show tooltip for full content
@@ -190,14 +185,8 @@ void SongLibraryDialog::setupUI()
     detailsLayout->addWidget(metadataGroup);
 
     // Lyrics preview
-    QLabel* previewLabel = new QLabel("Lyrics:", this);
-    detailsLayout->addWidget(previewLabel);
-
     m_lyricsPreview = new QTextEdit(this);
     m_lyricsPreview->setReadOnly(true);
-    m_lyricsPreview->setStyleSheet(
-        "QTextEdit { font-family: monospace; font-size: 11pt; }"
-    );
     detailsLayout->addWidget(m_lyricsPreview);
 
     splitter->addWidget(detailsWidget);
@@ -211,7 +200,8 @@ void SongLibraryDialog::setupUI()
     mainLayout->addWidget(splitter, 1);
 
     // Options section
-    QGroupBox* optionsGroup = new QGroupBox("Insert Options", this);
+    QGroupBox* optionsGroup = m_optionsGroup = new QGroupBox(this);
+    optionsGroup->setFlat(true);
     QHBoxLayout* optionsLayout = new QHBoxLayout(optionsGroup);
 
     m_includeLabelCheck = new QCheckBox("Include section labels (Verse 1, Chorus, etc.)", this);
@@ -220,16 +210,16 @@ void SongLibraryDialog::setupUI()
             this, &SongLibraryDialog::onIncludeLabelChanged);
     optionsLayout->addWidget(m_includeLabelCheck);
 
-    optionsLayout->addSpacing(20);
+    optionsLayout->addSpacing(16);
 
     optionsLayout->addWidget(new QLabel("Font size:"));
     m_fontSizeSpinBox = new QSpinBox(this);
     m_fontSizeSpinBox->setRange(12, 144);
-    m_fontSizeSpinBox->setValue(48);
+    m_fontSizeSpinBox->setValue(DEFAULT_FONT_SIZE);
     m_fontSizeSpinBox->setSuffix(" pt");
     optionsLayout->addWidget(m_fontSizeSpinBox);
 
-    optionsLayout->addSpacing(20);
+    optionsLayout->addSpacing(16);
 
     optionsLayout->addWidget(new QLabel("Max lines/slide:"));
     m_maxLinesSpinBox = new QSpinBox(this);
@@ -247,16 +237,86 @@ void SongLibraryDialog::setupUI()
     QHBoxLayout* buttonLayout = new QHBoxLayout();
     buttonLayout->addStretch();
 
-    m_insertButton = new QPushButton("Insert", this);
+    m_insertButton = new QPushButton(tr("Add"), this);
     m_insertButton->setEnabled(false);
     connect(m_insertButton, &QPushButton::clicked, this, &QDialog::accept);
     buttonLayout->addWidget(m_insertButton);
 
-    m_cancelButton = new QPushButton("Cancel", this);
+    m_cancelButton = new QPushButton(m_mode == Pick ? tr("Cancel") : tr("Close"), this);
     connect(m_cancelButton, &QPushButton::clicked, this, &QDialog::reject);
     buttonLayout->addWidget(m_cancelButton);
 
     mainLayout->addLayout(buttonLayout);
+
+    // Enter in the search field must not press whatever button comes first
+    for (QPushButton* button : findChildren<QPushButton*>())
+        button->setAutoDefault(false);
+
+    m_optionsGroup->hide();
+    if (m_mode == Manage) {
+        m_insertButton->hide();
+        return;
+    }
+
+    // Only what it takes to choose a song
+    m_insertButton->setDefault(true);
+    m_filterCombo->hide();
+    m_ccliReportButton->hide();
+    m_libraryButtons->hide();
+    m_detailsGroup->hide();
+
+    auto* manageButton = new QPushButton(tr("Manage Songs..."), this);
+    manageButton->setToolTip(tr("Import, create, edit and delete songs"));
+    manageButton->setAutoDefault(false);
+    connect(manageButton, &QPushButton::clicked, this, &SongLibraryDialog::onManageLibrary);
+    buttonLayout->insertWidget(0, manageButton);
+
+    auto* optionsButton = new QPushButton(tr("Options"), this);
+    optionsButton->setCheckable(true);
+    optionsButton->setAutoDefault(false);
+    connect(optionsButton, &QPushButton::toggled, m_optionsGroup, &QWidget::setVisible);
+    buttonLayout->insertWidget(1, optionsButton);
+}
+
+/// The list can be used while typing
+bool SongLibraryDialog::eventFilter(QObject* object, QEvent* event)
+{
+    if (object == m_searchEdit && event->type() == QEvent::KeyPress) {
+        switch (static_cast<QKeyEvent*>(event)->key()) {
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
+            QCoreApplication::sendEvent(m_songList, event);
+            return true;
+        }
+    }
+    return QDialog::eventFilter(object, event);
+}
+
+void SongLibraryDialog::onManageLibrary()
+{
+    const int before = m_selectedSongId;
+    SongLibraryDialog dialog(m_library, this, Manage);
+    dialog.selectSong(before);
+    dialog.exec();
+
+    // The song chosen there may not match what was searched for here
+    const int id = dialog.selectedSongId();
+    if (id != before && id > 0)
+        m_searchEdit->clear();
+    refreshSongList();
+    selectSong(id);
+}
+
+void SongLibraryDialog::selectSong(int id)
+{
+    for (int i = 0; i < m_songList->count(); ++i) {
+        if (m_songList->item(i)->data(Qt::UserRole).toInt() == id) {
+            m_songList->setCurrentRow(i);
+            return;
+        }
+    }
 }
 
 void SongLibraryDialog::refreshSongList()
@@ -357,7 +417,7 @@ void SongLibraryDialog::populateSongList(const QList<Song>& songs)
         m_songList->addItem(item);
     }
 
-    m_songCountLabel->setText(QString("Songs: %1").arg(songs.count()));
+    m_songCountLabel->setText(songs.isEmpty() ? tr("No songs found") : QString("Songs: %1").arg(songs.count()));
 
     // Update button states
     m_editButton->setEnabled(false);
@@ -366,6 +426,10 @@ void SongLibraryDialog::populateSongList(const QList<Song>& songs)
 
     // Clear details
     showSongDetails(Song());
+
+    // Enter adds the first match
+    if (m_mode == Pick && m_songList->count() > 0)
+        m_songList->setCurrentRow(0);
 }
 
 void SongLibraryDialog::onSearch()
@@ -399,7 +463,7 @@ void SongLibraryDialog::onSongDoubleClicked(QListWidgetItem* item)
 {
     Q_UNUSED(item)
     if (m_selectedSongId > 0) {
-        accept();  // Insert the song
+        m_mode == Pick ? accept() : onEditSong();
     }
 }
 
@@ -527,12 +591,7 @@ void SongLibraryDialog::onImport()
         refreshSongList();
 
         // Select the newly added song
-        for (int i = 0; i < m_songList->count(); ++i) {
-            if (m_songList->item(i)->data(Qt::UserRole).toInt() == id) {
-                m_songList->setCurrentRow(i);
-                break;
-            }
-        }
+        selectSong(id);
 
         QMessageBox::information(this, "Song Imported",
             QString("'%1' has been added to the library.").arg(editedSong.title()));
@@ -552,12 +611,7 @@ void SongLibraryDialog::onNewSong()
         refreshSongList();
 
         // Select the newly added song
-        for (int i = 0; i < m_songList->count(); ++i) {
-            if (m_songList->item(i)->data(Qt::UserRole).toInt() == id) {
-                m_songList->setCurrentRow(i);
-                break;
-            }
-        }
+        selectSong(id);
     }
 }
 
@@ -582,12 +636,7 @@ void SongLibraryDialog::onEditSong()
         refreshSongList();
 
         // Re-select the edited song
-        for (int i = 0; i < m_songList->count(); ++i) {
-            if (m_songList->item(i)->data(Qt::UserRole).toInt() == id) {
-                m_songList->setCurrentRow(i);
-                break;
-            }
-        }
+        selectSong(id);
     }
 }
 

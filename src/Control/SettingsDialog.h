@@ -36,6 +36,14 @@ public:
     explicit SettingsDialog(SettingsManager* settingsManager, QWidget* parent = nullptr);
     ~SettingsDialog();
 
+    void setCanPurgeEsv(bool can);   ///< There is a presentation open
+    void showEsvVerseCount();
+
+signals:
+    void purgeEsvRequested();
+
+public:
+
     /** Launch the settings tour immediately. Call this to replay it. */
     void startSettingsTour();
 
@@ -153,6 +161,7 @@ private:
 
     // ESV API settings
     QLineEdit* m_esvApiKeyEdit;
+    QPushButton* m_purgeEsvButton = nullptr;
     QLabel* m_esvCacheStatusLabel;
 
     // API.bible settings

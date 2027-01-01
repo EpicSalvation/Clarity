@@ -16,7 +16,11 @@ namespace Clarity {
 /// be drawn black, which makes text unreadable.
 QColor colorFromJson(const QJsonValue& value, const char* fallback);
 
-/// The default size if @p value is missing or not a usable size
+/// Text size of new slides. Only for creating something: the constructors start
+/// with 48, because saved songs without a style of their own rely on that.
+inline constexpr int DEFAULT_FONT_SIZE = 72;
+
+/// The size older versions used if @p value is missing or not a usable size
 int fontSizeFromJson(const QJsonValue& value, int fallback = 48);
 
 /**
@@ -203,6 +207,10 @@ public:
     bool hasTextZones() const { return !m_textZones.isEmpty(); }
     QString textZonesJson() const;
     static QList<TextZone> createTemplateZones(SlideTemplate tmpl, bool referenceAtBottom = false);
+
+    /// The same for a slide the user adds, with larger text. Generated scripture
+    /// slides use the one above, so that saved presentations stay as they are.
+    static QList<TextZone> newTemplateZones(SlideTemplate tmpl, bool referenceAtBottom = false);
 
     // Presenter notes (shown on confidence monitor, not on output)
     QString notes() const { return m_notes; }

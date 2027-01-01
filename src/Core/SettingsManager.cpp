@@ -331,6 +331,20 @@ void SettingsManager::setShowAllSlidesInGrid(bool showAll)
     }
 }
 
+int SettingsManager::playlistWidth() const
+{
+    return readInt(m_settings, "UI/PlaylistWidth", DEFAULT_PLAYLIST_WIDTH, MIN_PLAYLIST_WIDTH, MAX_PLAYLIST_WIDTH);
+}
+
+void SettingsManager::setPlaylistWidth(int width)
+{
+    width = qBound(MIN_PLAYLIST_WIDTH, width, MAX_PLAYLIST_WIDTH);
+    if (playlistWidth() != width) {
+        m_settings->setValue("UI/PlaylistWidth", width);
+        m_settings->sync();
+    }
+}
+
 int SettingsManager::slidePreviewWidth() const
 {
     // Older versions had three sizes to choose from

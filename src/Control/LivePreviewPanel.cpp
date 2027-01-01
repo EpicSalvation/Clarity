@@ -7,151 +7,103 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QFrame>
+#include <QMenu>
+#include <QStyle>
 
 namespace Clarity {
 
+static constexpr int PANEL_WIDTH = 230;
+
 LivePreviewPanel::LivePreviewPanel(QWidget* parent)
     : QWidget(parent)
-    , m_outputGroup(nullptr)
 {
     QVBoxLayout* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(5, 5, 5, 5);
-    layout->setSpacing(10);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);
 
-    // Panel title
-    QLabel* titleLabel = new QLabel(tr("Live Preview"), this);
-    titleLabel->setAlignment(Qt::AlignCenter);
-    QFont titleFont = titleLabel->font();
-    titleFont.setBold(true);
-    titleLabel->setFont(titleFont);
-    layout->addWidget(titleLabel);
+    // None of the buttons may get the keyboard focus: Space would press it
+    // instead of showing the next slide.
+    const auto newButton = [this](const char* name, const QString& text, const QString& toolTip) {
+        auto* button = new QPushButton(text, this);
+        button->setObjectName(name);
+        button->setToolTip(toolTip);
+        button->setFocusPolicy(Qt::NoFocus);
+        return button;
+    };
 
-    // Group frame style — uses palette() references so it adapts to dark/light theme
-    const QString groupStyle =
-        "QFrame { background-color: palette(alternate-base);"
-        " border: 1px solid palette(mid);"
-        " border-radius: 6px;"
-        " padding: 2px; }";
+    m_outputPreview = new LivePreviewWidget(tr("On Screen"), this);
+    m_outputPreview->setObjectName("outputPreview");
+    m_outputPreview->setEmptyText(tr("Black"));
+    layout->addWidget(m_outputPreview);
 
-    // --- Output group: preview + blackout/whiteout buttons ---
-    m_outputGroup = new QFrame(this);
-    QFrame* outputGroup = m_outputGroup;
-    outputGroup->setFrameShape(QFrame::StyledPanel);
-    outputGroup->setStyleSheet(groupStyle);
-    QVBoxLayout* outputGroupLayout = new QVBoxLayout(outputGroup);
-    outputGroupLayout->setContentsMargins(4, 4, 4, 4);
-    outputGroupLayout->setSpacing(4);
-
-    m_outputPreview = new LivePreviewWidget(tr("Output"), this);
-    outputGroupLayout->addWidget(m_outputPreview);
-
-    // Blackout / Whiteout buttons (row 1)
-    QHBoxLayout* screenButtonRow1 = new QHBoxLayout();
-    screenButtonRow1->setContentsMargins(0, 0, 0, 0);
-    screenButtonRow1->setSpacing(4);
-
-    m_blackoutButton = new QPushButton(tr("Blackout"), this);
+    // --- Black, and the less common ways to hide something ---
+    m_screenControls = new QWidget(this);
+    QHBoxLayout* screenLayout = new QHBoxLayout(m_screenControls);
+    screenLayout->setContentsMargins(0, 0, 0, 0);
+    screenLayout->setSpacing(8);
+    m_blackoutButton = newButton("blackButton", tr("Black"), tr("Black screen on and off (B)"));
     m_blackoutButton->setCheckable(true);
-    m_blackoutButton->setToolTip(tr("Toggle black screen (B)"));
-    m_blackoutButton->setStyleSheet(
-        "QPushButton { padding: 4px 8px; }"
-        "QPushButton:checked { background-color: #1a1a1a; color: #ffffff; border: 1px solid #555; }"
-    );
     connect(m_blackoutButton, &QPushButton::clicked, this, &LivePreviewPanel::blackoutClicked);
-    screenButtonRow1->addWidget(m_blackoutButton);
+    screenLayout->addWidget(m_blackoutButton, 1);
 
-    m_whiteoutButton = new QPushButton(tr("Whiteout"), this);
-    m_whiteoutButton->setCheckable(true);
-    m_whiteoutButton->setToolTip(tr("Toggle white screen (W)"));
-    m_whiteoutButton->setStyleSheet(
-        "QPushButton { padding: 4px 8px; }"
-        "QPushButton:checked { background-color: #ffffff; color: #000000; border: 2px solid #333; }"
-    );
-    connect(m_whiteoutButton, &QPushButton::clicked, this, &LivePreviewPanel::whiteoutClicked);
-    screenButtonRow1->addWidget(m_whiteoutButton);
+    QMenu* moreMenu = new QMenu(this);
+    const auto addOverride = [&](const QString& text, const QString& key, auto signal) {
+        // The keys are handled by the window, so they are only mentioned here
+        QAction* action = moreMenu->addAction(text + "\t" + key);
+        action->setCheckable(true);
+        connect(action, &QAction::triggered, this, signal);
+        return action;
+    };
+    m_whiteoutAction = addOverride(tr("White Screen"), "W", &LivePreviewPanel::whiteoutClicked);
+    m_clearTextAction = addOverride(tr("Hide Text"), "T", &LivePreviewPanel::clearTextClicked);
+    m_clearBgAction = addOverride(tr("Hide Background"), "R", &LivePreviewPanel::clearBgClicked);
+    m_moreButton = newButton("moreButton", QString(), tr("White screen, hide the text or the background"));
+    m_moreButton->setMenu(moreMenu);
+    screenLayout->addWidget(m_moreButton, 1);
+    updateMoreButton();
+    layout->addWidget(m_screenControls);
 
-    outputGroupLayout->addLayout(screenButtonRow1);
+    m_nextPreview = new LivePreviewWidget(tr("Next"), this);
+    m_nextPreview->setObjectName("nextPreview");
+    m_nextPreview->setEmptyText(tr("End of presentation"));
+    layout->addWidget(m_nextPreview);
 
-    // Clear Text / Clear BG buttons (row 2)
-    QHBoxLayout* screenButtonRow2 = new QHBoxLayout();
-    screenButtonRow2->setContentsMargins(0, 0, 0, 0);
-    screenButtonRow2->setSpacing(4);
-
-    m_clearTextButton = new QPushButton(tr("Clear Text"), this);
-    m_clearTextButton->setCheckable(true);
-    m_clearTextButton->setToolTip(tr("Clear text, keep background (T)"));
-    // Compact padding; checked state comes from the app stylesheet's accent
-    m_clearTextButton->setStyleSheet("QPushButton { padding: 4px 8px; }");
-    connect(m_clearTextButton, &QPushButton::clicked, this, &LivePreviewPanel::clearTextClicked);
-    screenButtonRow2->addWidget(m_clearTextButton);
-
-    m_clearBgButton = new QPushButton(tr("Clear BG"), this);
-    m_clearBgButton->setCheckable(true);
-    m_clearBgButton->setToolTip(tr("Clear background, keep text (R)"));
-    m_clearBgButton->setStyleSheet("QPushButton { padding: 4px 8px; }");
-    connect(m_clearBgButton, &QPushButton::clicked, this, &LivePreviewPanel::clearBgClicked);
-    screenButtonRow2->addWidget(m_clearBgButton);
-
-    outputGroupLayout->addLayout(screenButtonRow2);
-    layout->addWidget(outputGroup);
-
-    // --- Confidence group: preview + timer buttons ---
-    QFrame* confidenceGroup = new QFrame(this);
-    confidenceGroup->setFrameShape(QFrame::StyledPanel);
-    confidenceGroup->setStyleSheet(groupStyle);
-    QVBoxLayout* confidenceGroupLayout = new QVBoxLayout(confidenceGroup);
-    confidenceGroupLayout->setContentsMargins(4, 4, 4, 4);
-    confidenceGroupLayout->setSpacing(4);
-
-    m_confidencePreview = new ConfidencePreviewWidget(this);
-    confidenceGroupLayout->addWidget(m_confidencePreview);
-
-    // Timer control buttons (play, pause, reset icons)
-    QHBoxLayout* timerButtonLayout = new QHBoxLayout();
-    timerButtonLayout->setContentsMargins(0, 0, 0, 0);
-    timerButtonLayout->setSpacing(4);
-
-    m_timerPlayButton  = new QPushButton(this);
-    m_timerPauseButton = new QPushButton(this);
-    m_timerResetButton = new QPushButton(this);
-
-    const QSize timerIconSz(14, 14);
-    m_timerPlayButton->setIcon(AppStyle::themedIcon(":/icons/play.svg"));
-    m_timerPlayButton->setIconSize(timerIconSz);
-    m_timerPauseButton->setIcon(AppStyle::themedIcon(":/icons/pause.svg"));
-    m_timerPauseButton->setIconSize(timerIconSz);
-    m_timerResetButton->setIcon(AppStyle::themedIcon(":/icons/stop.svg"));
-    m_timerResetButton->setIconSize(timerIconSz);
-
-    for (QPushButton* btn : {m_timerPlayButton, m_timerPauseButton, m_timerResetButton}) {
-        btn->setFixedSize(36, 28);
-    }
-    m_timerPlayButton->setToolTip(tr("Start timer"));
-    m_timerPauseButton->setToolTip(tr("Pause timer"));
-    m_timerResetButton->setToolTip(tr("Reset timer"));
-
-    connect(m_timerPlayButton, &QPushButton::clicked, this, &LivePreviewPanel::timerStartClicked);
-    connect(m_timerPauseButton, &QPushButton::clicked, this, &LivePreviewPanel::timerPauseClicked);
-    connect(m_timerResetButton, &QPushButton::clicked, this, &LivePreviewPanel::timerResetClicked);
-
-    timerButtonLayout->addStretch();
-    timerButtonLayout->addWidget(m_timerPlayButton);
-    timerButtonLayout->addWidget(m_timerPauseButton);
-    timerButtonLayout->addWidget(m_timerResetButton);
-    timerButtonLayout->addStretch();
-
-    confidenceGroupLayout->addLayout(timerButtonLayout);
-    layout->addWidget(confidenceGroup);
-
-    // --- NDI output indicator ---
-    m_ndiButton = new QPushButton(tr("NDI"), this);
-    m_ndiButton->setCheckable(false);
-    m_ndiButton->setToolTip(tr("Toggle NDI streaming output (N)"));
-    m_ndiButton->setFixedHeight(32);
-    setNdiActive(false);  // applies the inactive outline style
+    // --- Other displays ---
+    QHBoxLayout* displayLayout = new QHBoxLayout();
+    displayLayout->setSpacing(8);
+    m_stageButton = newButton("stageButton", tr("Stage"),
+                              tr("Turn the confidence monitor for the people on stage on and off (C)"));
+    m_stageButton->setCheckable(true);
+    connect(m_stageButton, &QPushButton::clicked, this, [this] {
+        m_stageButton->setChecked(m_confidenceActive);   // it changes when the display does
+        emit confidenceClicked();
+    });
+    displayLayout->addWidget(m_stageButton, 1);
+    m_ndiButton = newButton("ndiButton", tr("NDI"), tr("Turn the NDI stream on and off (N)"));
     connect(m_ndiButton, &QPushButton::clicked, this, &LivePreviewPanel::ndiClicked);
-    layout->addWidget(m_ndiButton);
+    displayLayout->addWidget(m_ndiButton, 1);
+    layout->addLayout(displayLayout);
+
+    // --- Timer on the confidence monitor ---
+    m_timerControls = new QWidget(this);
+    m_timerControls->setObjectName("timerControls");
+    QHBoxLayout* timerLayout = new QHBoxLayout(m_timerControls);
+    timerLayout->setContentsMargins(0, 0, 0, 0);
+    timerLayout->setSpacing(4);
+    timerLayout->addWidget(new QLabel(tr("Stage timer"), m_timerControls), 1);
+    const auto addTimerButton = [&](const char* name, const QString& icon, const QString& toolTip, auto signal) {
+        QPushButton* button = newButton(name, QString(), toolTip);
+        button->setIcon(AppStyle::themedIcon(":/icons/" + icon + ".svg"));
+        button->setIconSize(QSize(14, 14));
+        button->setFixedSize(32, 28);
+        connect(button, &QPushButton::clicked, this, signal);
+        timerLayout->addWidget(button);
+    };
+    addTimerButton("timerStartButton", "play", tr("Start timer"), &LivePreviewPanel::timerStartClicked);
+    addTimerButton("timerPauseButton", "pause", tr("Pause timer"), &LivePreviewPanel::timerPauseClicked);
+    addTimerButton("timerResetButton", "stop", tr("Reset timer"), &LivePreviewPanel::timerResetClicked);
+    m_timerControls->hide();
+    layout->addWidget(m_timerControls);
 
     // --- Auto-advance countdown indicator ---
     m_autoAdvanceWidget = new QWidget(this);
@@ -179,30 +131,20 @@ LivePreviewPanel::LivePreviewPanel(QWidget* parent)
 
     // Wire double-click signals from child widgets to panel signals
     connect(m_outputPreview, &LivePreviewWidget::doubleClicked, this, &LivePreviewPanel::outputDoubleClicked);
-    connect(m_confidencePreview, &ConfidencePreviewWidget::doubleClicked, this, &LivePreviewPanel::confidenceDoubleClicked);
 
     // Add stretch to push previews to the top
     layout->addStretch();
 
     // Set a fixed width for the panel
-    setFixedWidth(200);
-}
-
-void LivePreviewPanel::setSettingsManager(SettingsManager* settings)
-{
-    m_confidencePreview->setSettingsManager(settings);
+    setFixedWidth(PANEL_WIDTH);
+    for (LivePreviewWidget* preview : {m_outputPreview, m_nextPreview})
+        preview->setFixedHeight(LivePreviewWidget::heightForSlide(PANEL_WIDTH));
 }
 
 void LivePreviewPanel::setRedLetterColor(const QString& color)
 {
     m_outputPreview->setRedLetterColor(color);
-}
-
-void LivePreviewPanel::setSlides(const Slide& currentSlide, const Slide& nextSlide,
-                                  int currentIndex, int totalSlides)
-{
-    m_outputPreview->setSlide(currentSlide);
-    m_confidencePreview->setSlides(currentSlide, nextSlide, currentIndex, totalSlides);
+    m_nextPreview->setRedLetterColor(color);
 }
 
 void LivePreviewPanel::setOutputSlide(const Slide& slide)
@@ -210,26 +152,17 @@ void LivePreviewPanel::setOutputSlide(const Slide& slide)
     m_outputPreview->setSlide(slide);
 }
 
-void LivePreviewPanel::setConfidenceSlides(const Slide& currentSlide, const Slide& nextSlide,
-                                            int currentIndex, int totalSlides)
+void LivePreviewPanel::setNextSlide(const std::optional<Slide>& slide)
 {
-    m_confidencePreview->setSlides(currentSlide, nextSlide, currentIndex, totalSlides);
+    if (slide)
+        m_nextPreview->setSlide(*slide);
+    else
+        m_nextPreview->clear();
 }
 
 void LivePreviewPanel::clearOutput()
 {
     m_outputPreview->clear();
-}
-
-void LivePreviewPanel::clearConfidence()
-{
-    m_confidencePreview->clear();
-}
-
-void LivePreviewPanel::clearAll()
-{
-    m_outputPreview->clear();
-    m_confidencePreview->clear();
 }
 
 void LivePreviewPanel::setOutputActive(bool active)
@@ -239,37 +172,23 @@ void LivePreviewPanel::setOutputActive(bool active)
 
 void LivePreviewPanel::setConfidenceActive(bool active)
 {
-    m_confidencePreview->setActive(active);
+    m_confidenceActive = active;
+    m_stageButton->setChecked(active);
+    m_timerControls->setVisible(active);
 }
 
-QSize LivePreviewPanel::sizeHint() const
+/// Applies the stylesheet again after a property it depends on has changed
+static void setStyleProperty(QWidget* widget, const char* name, bool value)
 {
-    return QSize(200, 450);
-}
-
-QSize LivePreviewPanel::minimumSizeHint() const
-{
-    return QSize(180, 380);
+    widget->setProperty(name, value);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
 }
 
 void LivePreviewPanel::setNdiActive(bool active)
 {
     // Red when streaming, because a livestream is an audience too
-    const QString borderColor = active ? LIVE_COLOR.name() : palette().color(QPalette::Mid).name();
-    m_ndiButton->setStyleSheet(
-        QString(
-            "QPushButton {"
-            "  padding: 4px 8px;"
-            "  font-weight: 600;"
-            "  border: 2px solid %1;"
-            "  border-radius: 5px;"
-            "  background-color: transparent;"
-            "}"
-            "QPushButton:hover {"
-            "  background-color: rgba(128, 128, 128, 40);"
-            "}"
-        ).arg(borderColor)
-    );
+    setStyleProperty(m_ndiButton, "live", active);
 }
 
 void LivePreviewPanel::setBlackoutActive(bool active)
@@ -279,17 +198,30 @@ void LivePreviewPanel::setBlackoutActive(bool active)
 
 void LivePreviewPanel::setWhiteoutActive(bool active)
 {
-    m_whiteoutButton->setChecked(active);
+    m_whiteoutAction->setChecked(active);
+    updateMoreButton();
 }
 
 void LivePreviewPanel::setClearTextActive(bool active)
 {
-    m_clearTextButton->setChecked(active);
+    m_clearTextAction->setChecked(active);
+    updateMoreButton();
 }
 
 void LivePreviewPanel::setClearBgActive(bool active)
 {
-    m_clearBgButton->setChecked(active);
+    m_clearBgAction->setChecked(active);
+    updateMoreButton();
+}
+
+void LivePreviewPanel::updateMoreButton()
+{
+    // Says what is hidden, or nobody would know why the screen is white
+    const QString active = m_whiteoutAction->isChecked() ? tr("White")
+        : m_clearTextAction->isChecked() ? tr("No Text")
+        : m_clearBgAction->isChecked() ? tr("No Backgr.") : QString();
+    m_moreButton->setText(active.isEmpty() ? tr("More") : active);
+    setStyleProperty(m_moreButton, "primary", !active.isEmpty());
 }
 
 void LivePreviewPanel::setAutoAdvanceCountdown(int seconds, int total)

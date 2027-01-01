@@ -15,6 +15,12 @@
         <file alias="icons/remove.svg">icons/remove.svg</file>
         <file alias="icons/arrow-up.svg">icons/arrow-up.svg</file>
         <file alias="icons/arrow-down.svg">icons/arrow-down.svg</file>
+        <file alias="icons/import.svg">icons/import.svg</file>
+        <file alias="icons/align-left.svg">icons/align-left.svg</file>
+        <file alias="icons/align-center.svg">icons/align-center.svg</file>
+        <file alias="icons/align-right.svg">icons/align-right.svg</file>
+        <file alias="icons/list-bullet.svg">icons/list-bullet.svg</file>
+        <file alias="icons/list-number.svg">icons/list-number.svg</file>
         <file alias="icons/play.svg">icons/play.svg</file>
         <file alias="icons/pause.svg">icons/pause.svg</file>
         <file alias="icons/stop.svg">icons/stop.svg</file>

@@ -289,7 +289,12 @@ What is on screen and what the operator is looking at are two different slides.
 
 ### Look of the control window
 - Red (`LIVE_COLOR`) means "the congregation sees this" and is used for nothing else. Off is gray, warnings are amber.
+- A command that is in two menus is one `QAction` in both (`m_themeMenu`, `m_editSlideAction`, ...). Two actions with the same shortcut block each other.
+- Commands outside the menu bar also need `addAction()` on the window, or their shortcut does nothing.
 - Buttons and sliders of the main window get `Qt::NoFocus`. Space and the arrow keys must always change slides.
+- Dialogs: scroll with `VerticalScrollArea`, never sideways. Spacing is 4, 8, 16 or 24. Group boxes have no frame; one without a title gets `setFlat(true)`. Settings of something that is off are hidden.
+- `SongLibraryDialog` has two modes: `Pick` adds a song and shows only what that takes, `Manage` is everything else.
+- New slides use `DEFAULT_FONT_SIZE` (72) and `Slide::newTemplateZones()`. The constructors, `fontSizeFromJson()` and `createTemplateZones()` stay at the old sizes: saved presentations take them from there. The output doesn't shrink long text; `setNewItemStyle()` chooses a size that fits.
 - `SlidePreviewRenderer` lays text out as on a 1080p output and shrinks it. Never use a minimum font size there: lines would break in other places than on the output.
 
 ### Song uses (CCLI report)

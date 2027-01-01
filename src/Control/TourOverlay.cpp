@@ -54,7 +54,7 @@ TourOverlay::TourOverlay(QWidget* parentWindow, const QList<Step>& steps)
     );
 
     QVBoxLayout* calloutLayout = new QVBoxLayout(m_callout);
-    calloutLayout->setContentsMargins(16, 14, 16, 14);
+    calloutLayout->setContentsMargins(16, 16, 16, 16);
     calloutLayout->setSpacing(8);
 
     m_titleLabel = new QLabel(m_callout);
@@ -71,7 +71,7 @@ TourOverlay::TourOverlay(QWidget* parentWindow, const QList<Step>& steps)
 
     // Navigation row
     QHBoxLayout* navLayout = new QHBoxLayout();
-    navLayout->setSpacing(6);
+    navLayout->setSpacing(8);
 
     m_skipButton = new QPushButton(tr("Skip Tour"), m_callout);
     m_backButton = new QPushButton(tr("Back"), m_callout);
