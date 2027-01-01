@@ -45,6 +45,7 @@ private:
     void setupUI();
     void generateReport();
     QString generateCsvContent() const;
+    void exportTo(const QString& filePath, const QByteArray& content);
     QString generateTextContent() const;
 
     SongLibrary* m_library;

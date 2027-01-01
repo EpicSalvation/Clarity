@@ -22,11 +22,14 @@
 #include <QDialogButtonBox>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSpinBox>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -140,6 +143,88 @@ private slots:
         QVERIFY(phone.logIn(SettingsManager().remoteControlPin()));
         phone.send({{"action", "next"}});
         QTRY_COMPARE(model->currentSlideIndex(), 1);
+    }
+
+    // ---- What the phone shows and does ------------------------------------
+
+    /// Scripture with its reference on the slide keeps the text in zones
+    void textOfTemplateSlidesIsShown()
+    {
+        SettingsManager().setRemoteControlPinEnabled(false);
+        ControlWindow window;
+        QMetaObject::invokeMethod(&window, "newPresentation", Qt::DirectConnection);
+        auto* model = window.findChild<PresentationModel*>();
+        for (const char* verse : {"Jesus wept.", "See how he loved him!"}) {
+            // Like the displays, the phone must not show the unused plain text
+            Slide slide("unused", Qt::blue, Qt::white);
+            slide.setSlideTemplate(SlideTemplate::Scripture);
+            auto zones = Slide::createTemplateZones(SlideTemplate::Scripture);
+            for (TextZone& zone : zones)
+                zone.text = zone.id == "body" ? verse : "John 11";
+            slide.setTextZones(zones);
+            model->addSlide(slide);
+        }
+        Phone phone;
+        QVERIFY(phone.connected());
+        phone.receive("init");
+        phone.send({{"action", "goto:1"}});
+        QJsonObject update;
+        do {
+            update = phone.receive("slideUpdate");
+        } while (!update.isEmpty() && update["currentIndex"] != 1);
+        QCOMPARE(update["currentText"].toString(), "John 11\nJesus wept.");
+        QCOMPARE(update["nextText"].toString(), "John 11\nSee how he loved him!");
+    }
+
+    void commandsThatMakeNoSense()
+    {
+        SettingsManager().setRemoteControlPinEnabled(false);
+        ControlWindow window;
+        Phone phone;
+        QVERIFY(phone.connected());
+        // Also before a presentation is open
+        for (int round = 0; round < 2; ++round) {
+            for (const char* action : {"goto:5", "goto:-1", "goto:99999999999", "goto:", "dance", "prev", "first", "last"})
+                phone.send({{"action", action}});
+            QTest::qWait(100);
+            QMetaObject::invokeMethod(&window, "newPresentation", Qt::DirectConnection);
+        }
+        auto* model = window.findChild<PresentationModel*>();
+        QCOMPARE(model->currentSlideIndex(), 0);
+        phone.send({{"type", "checkAuth"}});
+        QVERIFY(!phone.receive("authStatus").isEmpty());
+    }
+
+    /// Otherwise the remote is missing without any explanation
+    void unusablePortIsPointedOut()
+    {
+        QTcpServer other;
+        QVERIFY(other.listen(QHostAddress::Any, PORT));
+        ControlWindow window;
+        const auto status = [&] {
+            QStringList texts;
+            for (QLabel* label : window.findChildren<QLabel*>()) {
+                if (label->text().startsWith("Remote"))
+                    texts << label->text();
+            }
+            return texts.join('|');
+        };
+        QVERIFY2(status().contains(QString::number(PORT)), qPrintable(status()));
+        QVERIFY2(!status().contains("http"), qPrintable(status()));
+
+        // Choosing another one helps
+        window.findChild<SettingsManager*>()->setRemoteControlPort(PORT + 10);
+        QVERIFY2(status().contains("http"), qPrintable(status()));
+    }
+
+    void lastPortIsRefused()
+    {
+        SettingsManager settings;
+        settings.setRemoteControlPort(65535);   // the one after it is needed, too
+        QCOMPARE(settings.remoteControlPort(), PORT);
+        SettingsDialog dialog(&settings, nullptr);
+        for (QSpinBox* box : dialog.findChildren<QSpinBox*>())
+            QVERIFY(box->maximum() < 65535);
     }
 
     /// Settings files from older versions can say "PIN required" without a PIN.

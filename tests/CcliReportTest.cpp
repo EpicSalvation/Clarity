@@ -151,8 +151,8 @@ private slots:
         QTest::newRow("month") << "month" << QDate(today.year(), today.month(), 1);
         QTest::newRow("quarter") << "quarter" << QDate(today.year(), today.month() - (today.month() - 1) % 3, 1);
         QTest::newRow("year") << "year" << QDate(today.year(), 1, 1);
-        QTest::newRow("30 days") << "30days" << today.addDays(-30);
-        QTest::newRow("90 days") << "90days" << today.addDays(-90);
+        QTest::newRow("30 days") << "30days" << today.addDays(-29);   // with today
+        QTest::newRow("90 days") << "90days" << today.addDays(-89);
     }
     void presets()
     {
@@ -227,7 +227,8 @@ private slots:
         CCLIReportDialog dialog(&library);
         setPeriod(dialog, day, day.addDays(7));
         const QByteArray file = exported(dialog, "Export CSV");
-        const QList<QStringList> rows = parseCsv(QString::fromUtf8(file));
+        QVERIFY(file.startsWith("\xEF\xBB\xBF"));   // or Excel garbles the accents
+        const QList<QStringList> rows = parseCsv(QString::fromUtf8(file.mid(3)));
         QCOMPARE(rows.size(), 3);
         QCOMPARE(rows[0], (QStringList{"Title", "CCLI #", "Author", "Uses", "Dates"}));
         QCOMPARE(rows[1], (QStringList{title, "22025", "Newton, John; \"X\"", "2",

@@ -28,6 +28,13 @@ void LivePreviewWidget::setSlide(const Slide& slide)
     update();
 }
 
+void LivePreviewWidget::setRedLetterColor(const QString& color)
+{
+    m_redLetterColor = color;
+    m_cacheValid = false;
+    update();
+}
+
 void LivePreviewWidget::setActive(bool active)
 {
     m_active = active;
@@ -123,7 +130,9 @@ void LivePreviewWidget::updateCachedPreview()
     }
 
     // Render the preview using the shared renderer
-    m_cachedPreview = SlidePreviewRenderer::render(m_currentSlide, previewSize);
+    SlidePreviewRenderer::RenderOptions options;
+    options.redLetterColor = m_redLetterColor;
+    m_cachedPreview = SlidePreviewRenderer::render(m_currentSlide, previewSize, options);
     m_cacheValid = true;
 }
 

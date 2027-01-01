@@ -355,6 +355,8 @@ Complete JSON representation of a single slide.
 - `fontSize`: `48`
 - `hasExplicitBackground`: `true`
 
+Read colors and font sizes with `colorFromJson()` and `fontSizeFromJson()`, which replace unreadable values. A new field also belongs in `tests/SlideJsonTest.cpp`.
+
 **Implementation**: Slide.cpp:22-42
 - Serialization: `Slide::toJson()`
 - Deserialization: `Slide::fromJson(const QJsonObject&)`

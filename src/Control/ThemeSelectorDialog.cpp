@@ -293,16 +293,10 @@ void ThemeSelectorDialog::updateButtons()
 void ThemeSelectorDialog::onNewTheme()
 {
     ThemeEditorDialog dialog(m_settings, this);
+    dialog.setTakenNames(m_themeManager->themeNames());
 
     if (dialog.exec() == QDialog::Accepted) {
         Theme newTheme = dialog.theme();
-
-        // Check for duplicate name
-        if (m_themeManager->hasTheme(newTheme.name())) {
-            QMessageBox::warning(this, "Duplicate Name",
-                "A theme with this name already exists. Please choose a different name.");
-            return;
-        }
 
         m_themeManager->addTheme(newTheme);
         m_themeManager->saveCustomThemes();
@@ -337,24 +331,18 @@ void ThemeSelectorDialog::onEditTheme()
     Theme theme = m_themeManager->getTheme(themeName);
 
     ThemeEditorDialog dialog(m_settings, theme, this);
+    QStringList otherNames = m_themeManager->themeNames();
+    otherNames.removeAll(themeName);
+    dialog.setTakenNames(otherNames);
 
     if (dialog.exec() == QDialog::Accepted) {
         Theme updatedTheme = dialog.theme();
 
-        // If name changed, check for duplicates
-        if (updatedTheme.name() != themeName && m_themeManager->hasTheme(updatedTheme.name())) {
-            QMessageBox::warning(this, "Duplicate Name",
-                "A theme with this name already exists. Please choose a different name.");
-            return;
-        }
+        m_themeManager->updateTheme(themeName, updatedTheme);
 
-        // If name changed, remove old and add new
-        if (updatedTheme.name() != themeName) {
-            m_themeManager->removeTheme(themeName);
-            m_themeManager->addTheme(updatedTheme);
-        } else {
-            m_themeManager->updateTheme(themeName, updatedTheme);
-        }
+        // The settings refer to the theme by its name
+        if (m_settings && m_settings->scriptureThemeOverrideName() == themeName)
+            m_settings->setScriptureThemeOverrideName(updatedTheme.name());
 
         m_themeManager->saveCustomThemes();
         populateThemeList();
@@ -385,12 +373,24 @@ void ThemeSelectorDialog::onDeleteTheme()
 
     QString themeName = current->data(Qt::UserRole).toString();
 
+    QString question = QString("Are you sure you want to delete the theme '%1'?").arg(themeName);
+    if (m_settings && m_settings->scriptureThemeOverride()
+        && m_settings->scriptureThemeOverrideName() == themeName) {
+        // See Presentation::resolvedSlideAt()
+        QString next;
+        for (const Theme& theme : m_themeManager->allThemes()) {
+            if (theme.name() != themeName) {
+                next = theme.name();
+                break;
+            }
+        }
+        question += QString("\n\nIt is chosen for all scripture in the settings. "
+                            "All scripture will use the theme '%1' instead.").arg(next);
+    }
+
     QMessageBox::StandardButton reply = QMessageBox::question(
-        this,
-        "Delete Theme",
-        QString("Are you sure you want to delete the theme '%1'?").arg(themeName),
-        QMessageBox::Yes | QMessageBox::No
-    );
+        this, "Delete Theme", question,
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
     if (reply == QMessageBox::Yes) {
         m_themeManager->removeTheme(themeName);
@@ -425,16 +425,10 @@ void ThemeSelectorDialog::onDuplicateTheme()
 
     // Open editor for the duplicate
     ThemeEditorDialog dialog(m_settings, duplicateTheme, this);
+    dialog.setTakenNames(m_themeManager->themeNames());
 
     if (dialog.exec() == QDialog::Accepted) {
         Theme finalTheme = dialog.theme();
-
-        // Check for duplicate name
-        if (m_themeManager->hasTheme(finalTheme.name())) {
-            QMessageBox::warning(this, "Duplicate Name",
-                "A theme with this name already exists. Please choose a different name.");
-            return;
-        }
 
         m_themeManager->addTheme(finalTheme);
         m_themeManager->saveCustomThemes();

@@ -40,6 +40,12 @@ ApiBibleScriptureDialog::ApiBibleScriptureDialog(ApiBibleClient* client, Setting
     m_searchEdit->setFocus();
 }
 
+ApiBibleScriptureDialog::~ApiBibleScriptureDialog()
+{
+    // The client outlives the dialog. A late answer isn't for the next one.
+    m_client->cancel();
+}
+
 bool ApiBibleScriptureDialog::hasValidContent() const
 {
     return m_passage.isValid();
@@ -480,7 +486,7 @@ void ApiBibleScriptureDialog::populateEditions(const QString& abbreviation)
 
 QString ApiBibleScriptureDialog::selectedBibleId() const
 {
-    if (m_editionCombo->isVisible() && m_editionCombo->count() > 0) {
+    if (!m_editionCombo->isHidden() && m_editionCombo->count() > 0) {
         return m_editionCombo->currentData().toString();
     }
 
@@ -517,6 +523,7 @@ void ApiBibleScriptureDialog::onSearch()
     m_passage = ApiBiblePassage();  // Clear previous
 
     // Use the search endpoint which handles human-readable references well
+    m_searchedBibleId = bibleId;
     m_client->searchPassage(bibleId, reference);
 }
 
@@ -525,12 +532,13 @@ void ApiBibleScriptureDialog::onPassageFetched(const ApiBiblePassage& passage)
     m_searchButton->setEnabled(true);
     m_passage = passage;
 
-    // Store the Bible abbreviation and copyright from the selected version
-    QString bibleId = selectedBibleId();
+    // Add what only the list of Bibles has. Another one may be selected by now.
+    const QString bibleId = m_searchedBibleId;
     for (const ApiBibleVersion& bible : m_allBibles) {
         if (bible.id == bibleId) {
             m_passage.bibleAbbreviation = bible.abbreviation;
-            m_passage.copyright = bible.copyright;
+            if (m_passage.copyright.isEmpty())
+                m_passage.copyright = bible.copyright;
             break;
         }
     }
@@ -549,14 +557,11 @@ void ApiBibleScriptureDialog::onPassageFetched(const ApiBiblePassage& passage)
                               .arg(passage.verseCount));
     m_statusLabel->setStyleSheet(AppStyle::labelStyle(AppStyle::successColor()));
 
-    // Show copyright
-    if (!m_passage.copyright.isEmpty()) {
-        m_copyrightLabel->setText(m_passage.copyright);
-    }
+    m_copyrightLabel->setText(m_passage.copyright);
 
     // Save the selected Bible ID for next time
     if (m_settings) {
-        m_settings->setApiBibleLastBibleId(selectedBibleId());
+        m_settings->setApiBibleLastBibleId(bibleId);
     }
 
     emit contentReadyChanged(true);

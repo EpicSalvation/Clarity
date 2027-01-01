@@ -105,9 +105,63 @@ add_executable(CcliReportTest CcliReportTest.cpp TestSupport.h)
 target_link_libraries(CcliReportTest PRIVATE ClarityControlForTests)
 add_test(NAME CcliReport COMMAND CcliReportTest)
 
+# Slides saved and opened again.
+add_executable(SlideJsonTest SlideJsonTest.cpp TestSupport.h)
+target_link_libraries(SlideJsonTest PRIVATE ClarityCore Qt6::Test)
+add_test(NAME SlideJson COMMAND SlideJsonTest)
+
+# Messages between the control app and the displays.
+add_executable(IpcTest IpcTest.cpp TestSupport.h
+    ${CMAKE_SOURCE_DIR}/src/Output/OutputDisplay.h
+    ${CMAKE_SOURCE_DIR}/src/Output/OutputDisplay.cpp
+    ${CMAKE_SOURCE_DIR}/src/Confidence/ConfidenceDisplay.h
+    ${CMAKE_SOURCE_DIR}/src/Confidence/ConfidenceDisplay.cpp)
+target_link_libraries(IpcTest PRIVATE ClarityCore Qt6::Test)
+add_test(NAME Ipc COMMAND IpcTest)
+
+# Slides that advance by themselves.
+add_executable(AutoAdvanceTest AutoAdvanceTest.cpp TestSupport.h)
+target_link_libraries(AutoAdvanceTest PRIVATE ClarityControlForTests)
+add_test(NAME AutoAdvance COMMAND AutoAdvanceTest)
+
+# Scripture from the ESV API and API.Bible, with a local server in their place.
+add_executable(OnlineBibleTest OnlineBibleTest.cpp TestSupport.h)
+target_link_libraries(OnlineBibleTest PRIVATE ClarityControlForTests)
+add_test(NAME OnlineBible COMMAND OnlineBibleTest)
+
+# The media library and the themes.
+add_executable(MediaThemeTest MediaThemeTest.cpp TestSupport.h)
+target_link_libraries(MediaThemeTest PRIVATE ClarityControlForTests)
+target_compile_definitions(MediaThemeTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME MediaTheme COMMAND MediaThemeTest)
+
+# Dragging slides, playlist items, pictures and song files.
+add_executable(DragTest DragTest.cpp TestSupport.h)
+target_link_libraries(DragTest PRIVATE ClarityControlForTests)
+target_compile_definitions(DragTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME Drag COMMAND DragTest)
+
+# The saved settings, and the dialogs for settings, songs and slides.
+add_executable(SettingsDialogTest SettingsDialogTest.cpp TestSupport.h
+    ${CMAKE_SOURCE_DIR}/src/Confidence/ConfidenceDisplay.h
+    ${CMAKE_SOURCE_DIR}/src/Confidence/ConfidenceDisplay.cpp)
+target_link_libraries(SettingsDialogTest PRIVATE ClarityControlForTests)
+target_compile_definitions(SettingsDialogTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME SettingsDialog COMMAND SettingsDialogTest)
+
+# The server of the phone remote, its web page and the QR code. It stores
+# nothing, and uses a port of its own.
+find_package(Qt6 REQUIRED COMPONENTS Qml)
+add_executable(RemoteServerTest RemoteServerTest.cpp)
+target_link_libraries(RemoteServerTest PRIVATE ClarityCore Qt6::Qml Qt6::Test)
+add_test(NAME RemoteServer COMMAND RemoteServerTest)
+
 # These only write to folders of their own, so they may overlap. A damaged
 # file must not make an import run forever.
-set_tests_properties(SongImport BibleReference BibleImporter PROPERTIES
+set_tests_properties(SongImport BibleReference BibleImporter RemoteServer PROPERTIES
     TIMEOUT 60 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
 
 # Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers
@@ -123,8 +177,14 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
     ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
+
+# On Windows, Qt sends the output of a test to the debugger unless it runs in a
+# console. CTest doesn't count as one, so a failure would show no reason.
+get_property(CLARITY_TESTS DIRECTORY PROPERTY TESTS)
+set_property(TEST ${CLARITY_TESTS} APPEND PROPERTY
+    ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")

@@ -12,6 +12,8 @@
 #include <QList>
 #include <QHash>
 #include <QImage>
+#include <QSet>
+#include <QTimer>
 #include <QDateTime>
 
 namespace Clarity {
@@ -74,6 +76,15 @@ public:
      * @param pin The PIN (4-8 digits)
      */
     void setPin(bool enabled, const QString& pin);
+
+    /// How long someone who entered too many wrong PINs has to wait
+    void setPinLockout(int ms) { m_pinLockoutMs = ms; }
+
+    /// How long a browser may keep a connection open without asking for a page
+    void setHttpTimeout(int ms) { m_httpTimeoutMs = ms; }
+
+    /// How often to check whether the phones are still there
+    void setPingInterval(int ms) { m_pingIntervalMs = ms; }
 
     /**
      * @brief Check if PIN protection is enabled
@@ -152,11 +163,19 @@ private:
      */
     QJsonObject stateJson() const;
 
+    /// Send to all clients that may see slides
+    void sendToAuthorized(const QJsonObject& json);
+
+    /// Drop clients that didn't answer the last ping, and ping the others
+    void pingClients();
+
     quint16 m_port;
     QTcpServer* m_httpServer;
     QWebSocketServer* m_webSocketServer;
     QList<QWebSocket*> m_webSocketClients;
     QList<QWebSocket*> m_authenticatedClients;  // Clients that have entered correct PIN
+    QSet<QWebSocket*> m_unansweredPings;        // Clients that have yet to answer a ping
+    QTimer m_pingTimer;
     QList<QTcpSocket*> m_httpClients;
     QHash<QTcpSocket*, QByteArray> m_httpBuffers;  // Partial HTTP requests per client
 
@@ -175,8 +194,12 @@ private:
     static constexpr int MAX_WS_CLIENTS = 16;
     static constexpr int MAX_HTTP_CLIENTS = 32;
     static constexpr int MAX_HTTP_REQUEST_SIZE = 8192;
+    static constexpr int MAX_WS_MESSAGE_SIZE = 4096;   // they are commands and PINs
     static constexpr int MAX_PIN_FAILURES = 5;
-    static constexpr int PIN_LOCKOUT_SECONDS = 60;
+
+    int m_pinLockoutMs = 60000;
+    int m_httpTimeoutMs = 10000;
+    int m_pingIntervalMs = 20000;
 
     // Current state for new clients
     int m_currentIndex = 0;

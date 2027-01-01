@@ -138,6 +138,14 @@ private slots:
     void onPresentationModified();
 
 private:
+    /// Where a dragged slide goes. Counts sections in a song, slides otherwise.
+    struct SlideDrop {
+        int itemIndex = -1;   ///< -1 if it can't be dropped there
+        int from = -1;
+        int to = -1;
+    };
+    SlideDrop slideDrop(const QMimeData* data, int row, const QModelIndex& parent) const;
+
     Presentation* m_presentation;
     bool m_ownsPresentation;
     bool m_resetting;  ///< Guard flag to prevent nested resets

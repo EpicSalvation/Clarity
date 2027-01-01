@@ -23,6 +23,8 @@ QJsonObject LibrarySlideGroup::toJson() const
         slidesArray.append(slide.toJson());
     }
     json["slides"] = slidesArray;
+    if (defaultAutoAdvanceDuration > 0)
+        json["defaultAutoAdvanceDuration"] = defaultAutoAdvanceDuration;
 
     return json;
 }
@@ -39,6 +41,7 @@ LibrarySlideGroup LibrarySlideGroup::fromJson(const QJsonObject& json)
     for (const QJsonValue& value : slidesArray) {
         group.slides.append(Slide::fromJson(value.toObject()));
     }
+    group.defaultAutoAdvanceDuration = qMax(0, json["defaultAutoAdvanceDuration"].toInt(0));
 
     return group;
 }

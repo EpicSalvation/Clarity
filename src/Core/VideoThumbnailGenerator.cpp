@@ -288,16 +288,16 @@ QImage VideoThumbnailGenerator::loadCachedThumbnail(const QString& videoPath)
     QMutexLocker locker(&m_mutex);
 
     // Check memory cache first
-    if (m_memoryCache.contains(videoPath)) {
-        return m_memoryCache[videoPath];
+    QString cachePath = thumbnailCachePath(videoPath);
+    if (m_memoryCache.contains(cachePath)) {
+        return m_memoryCache[cachePath];
     }
 
     // Check disk cache
-    QString cachePath = thumbnailCachePath(videoPath);
     if (QFile::exists(cachePath)) {
         QImage img(cachePath);
         if (!img.isNull()) {
-            m_memoryCache[videoPath] = img;
+            m_memoryCache[cachePath] = img;
             return img;
         }
     }
@@ -314,10 +314,10 @@ void VideoThumbnailGenerator::saveThumbnailToCache(const QString& videoPath, con
     QMutexLocker locker(&m_mutex);
 
     // Save to memory cache
-    m_memoryCache[videoPath] = thumbnail;
+    QString cachePath = thumbnailCachePath(videoPath);
+    m_memoryCache[cachePath] = thumbnail;
 
     // Save to disk cache
-    QString cachePath = thumbnailCachePath(videoPath);
     thumbnail.save(cachePath, "JPEG", 85);
 }
 
@@ -328,12 +328,8 @@ bool VideoThumbnailGenerator::hasCachedThumbnail(const QString& videoPath) const
 
     QMutexLocker locker(&m_mutex);
 
-    if (m_memoryCache.contains(normalizedPath)) {
-        return true;
-    }
-
     QString cachePath = thumbnailCachePath(normalizedPath);
-    return QFile::exists(cachePath);
+    return m_memoryCache.contains(cachePath) || QFile::exists(cachePath);
 }
 
 void VideoThumbnailGenerator::requestThumbnail(const QString& videoPath)

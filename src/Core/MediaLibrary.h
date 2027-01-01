@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QDateTime>
+#include <functional>
 
 namespace Clarity {
 
@@ -93,7 +94,7 @@ public:
      * @param sourcePath Original source path to check
      * @return Library path if exists, empty string if not
      */
-    QString findExistingMedia(const QString& sourcePath) const;
+    QString findExistingMedia(const QString& sourcePath, MediaType type) const;
 
     /**
      * @brief Get the library directory path
@@ -122,6 +123,10 @@ public:
      */
     bool removeMedia(const QString& libraryPath);
 
+    /// Tells the library how to find out whether the open presentation uses a video
+    void setUsageCheck(std::function<bool(const QString&)> check) { m_usageCheck = std::move(check); }
+    bool isInUse(const QString& videoPath) const { return m_usageCheck && m_usageCheck(videoPath); }
+
 signals:
     void mediaAdded(const MediaItem& item);
     void mediaRemoved(const QString& libraryPath);
@@ -136,6 +141,7 @@ private:
     QString m_libraryPath;
     JsonLibraryFile m_index;   ///< index.json: which media the library contains
     QList<MediaItem> m_items;
+    std::function<bool(const QString&)> m_usageCheck;
 };
 
 } // namespace Clarity

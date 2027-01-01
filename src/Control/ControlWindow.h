@@ -116,6 +116,8 @@ private slots:
     // Content insertion
     void onInsertScripture();
     void onPurgeEsvCache();
+    /// Updates the number of ESV verses in the presentation, for the limit of 500
+    void countEsvVerses();
     void onInsertSong();
     void onInsertSlideGroup();
     void onInsertSlideGroupFromLibrary(int groupId);
@@ -174,10 +176,12 @@ private slots:
     void toggleAutoAdvancePause();
     void toggleAutoAdvanceEnabled();
     void onSetSlideAutoAdvance();
+    void onSetGroupAutoAdvance();
 
     // Remote control
     void onRemoteNavigation(const QString& action);
     void updateRemoteServer();
+    void startRemoteServer();
     void showQrCode();
 
     // Undo/redo
@@ -236,6 +240,8 @@ private:
     bool writePresentation(const QString& filePath);  ///< Save to filePath and make it the current file
     /// Every .cly goes through here. Finds its videos and asks about missing songs.
     Presentation* loadPresentation(QJsonObject json, const QString& filePath);
+    void applyRedLetterColor();
+    bool usesVideo(const QString& path) const;
     void offerMissingSongs(Presentation* presentation);
     void reportMissingContent(Presentation* presentation, const QStringList& missingVideos);
     void showLoadedPresentation(Presentation* presentation, const QString& filePath);
@@ -246,6 +252,8 @@ private:
     void updatePreviewStates();
     void applySlidePreviewSize(const QString& size);
     void startAutoAdvanceForCurrentSlide();
+    int groupAutoAdvance(int flatIndex) const;   ///< Of the item the slide is in; 0 if none
+    void updateAutoAdvanceForAudience();   ///< After a display appeared or went away
     void broadcastAutoAdvanceState();
     void autoSyncCurrentGroupToLibrary();
     void restoreFromSnapshot(PresentationSnapshot snapshot);

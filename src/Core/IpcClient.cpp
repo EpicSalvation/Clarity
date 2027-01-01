@@ -46,12 +46,17 @@ void IpcClient::connectToServer()
     }
 
     qDebug() << "IpcClient: Connecting to server...";
+    m_stayConnected = true;
+    // If the control app isn't running yet, there is no disconnected() signal
+    // to start this. Once connected, onConnected() stops it.
+    m_reconnectTimer->start();
     m_socket->connectToServer(SERVER_NAME);
 }
 
 void IpcClient::disconnectFromServer()
 {
     // Stop reconnection attempts when intentionally disconnecting
+    m_stayConnected = false;
     m_reconnectTimer->stop();
 
     if (m_socket->state() == QLocalSocket::ConnectedState) {
@@ -110,26 +115,19 @@ void IpcClient::onConnected()
 
 void IpcClient::onDisconnected()
 {
-    qDebug() << "IpcClient: Disconnected from server — will attempt to reconnect";
+    qDebug() << "IpcClient: Disconnected from server";
     m_receiveBuffer.clear();
     emit disconnected();
 
     // Start reconnection attempts
-    m_reconnectTimer->start();
+    if (m_stayConnected)
+        m_reconnectTimer->start();
 }
 
 void IpcClient::onReadyRead()
 {
     // Append new data to buffer
     m_receiveBuffer.append(m_socket->readAll());
-
-    // Guard against unbounded growth if the stream never delivers a delimiter
-    if (m_receiveBuffer.size() > MAX_RECEIVE_BUFFER_SIZE) {
-        qWarning() << "IpcClient: Receive buffer limit exceeded - resetting connection";
-        m_receiveBuffer.clear();
-        m_socket->abort();
-        return;
-    }
 
     // Process complete messages (newline-delimited)
     int newlineIndex;
@@ -141,6 +139,14 @@ void IpcClient::onReadyRead()
         if (!message.isEmpty()) {
             processMessage(message);
         }
+    }
+
+    // Guard against unbounded growth if the stream never delivers a delimiter.
+    // Only now, because several complete messages may have been waiting.
+    if (m_receiveBuffer.size() > MAX_MESSAGE_SIZE) {
+        qWarning() << "IpcClient: Message too long - resetting connection";
+        m_receiveBuffer.clear();
+        m_socket->abort();
     }
 }
 

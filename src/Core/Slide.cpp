@@ -3,10 +3,31 @@
 
 #include "Slide.h"
 #include "PictureJson.h"
+#include <QDebug>
 #include <QJsonDocument>
 #include <algorithm>
 
 namespace Clarity {
+
+QColor colorFromJson(const QJsonValue& value, const char* fallback)
+{
+    if (value.isUndefined() || value.isNull())
+        return QColor(fallback);
+    const QColor color(value.toString());
+    if (color.isValid())
+        return color;
+    qWarning() << "Not a color:" << value << "- using" << fallback;
+    return QColor(fallback);
+}
+
+int fontSizeFromJson(const QJsonValue& value, int fallback)
+{
+    const int size = value.toInt(fallback);
+    if (size > 0)
+        return size;
+    qWarning() << "Not a font size:" << value << "- using" << fallback;
+    return fallback;
+}
 
 Slide::Slide()
     : m_backgroundColor("#1e3a8a")
@@ -184,38 +205,33 @@ QJsonObject Slide::toJson() const
         json["hasExplicitBackground"] = false;
     }
 
-    // Phase 3: Text legibility - Drop shadow
+    // Text legibility. The settings are written even if the effect is off, so
+    // that they are still there when it is switched on again.
+
+    // Drop shadow
     json["dropShadowEnabled"] = m_dropShadowEnabled;
-    if (m_dropShadowEnabled) {
-        json["dropShadowColor"] = m_dropShadowColor.name(QColor::HexArgb);
-        json["dropShadowOffsetX"] = m_dropShadowOffsetX;
-        json["dropShadowOffsetY"] = m_dropShadowOffsetY;
-        json["dropShadowBlur"] = m_dropShadowBlur;
-    }
+    json["dropShadowColor"] = m_dropShadowColor.name(QColor::HexArgb);
+    json["dropShadowOffsetX"] = m_dropShadowOffsetX;
+    json["dropShadowOffsetY"] = m_dropShadowOffsetY;
+    json["dropShadowBlur"] = m_dropShadowBlur;
 
     // Phase 3: Text legibility - Background overlay and blur
     json["overlayEnabled"] = m_overlayEnabled;
-    if (m_overlayEnabled) {
-        json["overlayColor"] = m_overlayColor.name(QColor::HexArgb);
-    }
+    json["overlayColor"] = m_overlayColor.name(QColor::HexArgb);
     // Blur is independent of overlay enable — always serialize
     json["overlayBlur"] = m_overlayBlur;
 
     // Phase 3: Text legibility - Text container
     json["textContainerEnabled"] = m_textContainerEnabled;
-    if (m_textContainerEnabled) {
-        json["textContainerColor"] = m_textContainerColor.name(QColor::HexArgb);
-        json["textContainerPadding"] = m_textContainerPadding;
-        json["textContainerRadius"] = m_textContainerRadius;
-        json["textContainerBlur"] = m_textContainerBlur;
-    }
+    json["textContainerColor"] = m_textContainerColor.name(QColor::HexArgb);
+    json["textContainerPadding"] = m_textContainerPadding;
+    json["textContainerRadius"] = m_textContainerRadius;
+    json["textContainerBlur"] = m_textContainerBlur;
 
     // Phase 3: Text legibility - Text band
     json["textBandEnabled"] = m_textBandEnabled;
-    if (m_textBandEnabled) {
-        json["textBandColor"] = m_textBandColor.name(QColor::HexArgb);
-        json["textBandBlur"] = m_textBandBlur;
-    }
+    json["textBandColor"] = m_textBandColor.name(QColor::HexArgb);
+    json["textBandBlur"] = m_textBandBlur;
 
     // Phase 4: Slide template and text zones (only serialize when non-default)
     if (m_slideTemplate != SlideTemplate::Blank) {
@@ -244,10 +260,10 @@ Slide Slide::fromJson(const QJsonObject& json)
     Slide slide;
     slide.m_text = json["text"].toString();
     slide.m_richText = json["richText"].toString();  // May be empty/missing
-    slide.m_backgroundColor = QColor(json["backgroundColor"].toString("#1e3a8a"));
-    slide.m_textColor = QColor(json["textColor"].toString("#ffffff"));
+    slide.m_backgroundColor = colorFromJson(json["backgroundColor"], "#1e3a8a");
+    slide.m_textColor = colorFromJson(json["textColor"], "#ffffff");
     slide.m_fontFamily = json["fontFamily"].toString("Arial");
-    slide.m_fontSize = json["fontSize"].toInt(48);
+    slide.m_fontSize = fontSizeFromJson(json["fontSize"]);
 
     // Phase 2: Background type and image data
     QString bgTypeString = json["backgroundType"].toString("solidColor");
@@ -266,7 +282,7 @@ Slide Slide::fromJson(const QJsonObject& json)
             for (const auto& val : stopsArray) {
                 QJsonObject stopObj = val.toObject();
                 double pos = stopObj["position"].toDouble(0.0);
-                QColor col = QColor(stopObj["color"].toString("#000000"));
+                QColor col = colorFromJson(stopObj["color"], "#000000");
                 slide.m_gradientStops.append(GradientStop(pos, col));
             }
             // Sort by position and enforce minimum 2 stops
@@ -277,8 +293,8 @@ Slide Slide::fromJson(const QJsonObject& json)
             }
         } else {
             // Legacy: convert start/end colors to 2-stop list
-            QColor startCol = QColor(json["gradientStartColor"].toString("#1e3a8a"));
-            QColor endCol = QColor(json["gradientEndColor"].toString("#60a5fa"));
+            QColor startCol = colorFromJson(json["gradientStartColor"], "#1e3a8a");
+            QColor endCol = colorFromJson(json["gradientEndColor"], "#60a5fa");
             slide.m_gradientStops = {GradientStop(0.0, startCol), GradientStop(1.0, endCol)};
         }
 
@@ -305,7 +321,7 @@ Slide Slide::fromJson(const QJsonObject& json)
         slide.m_transitionType = json["transitionType"].toString();
     }
     if (json.contains("transitionDuration")) {
-        slide.m_transitionDuration = json["transitionDuration"].toInt();
+        slide.m_transitionDuration = json["transitionDuration"].toInt(-1);
     }
 
     // Phase 4: Auto-advance timer
@@ -326,7 +342,7 @@ Slide Slide::fromJson(const QJsonObject& json)
     // Phase 3: Text legibility - Drop shadow
     slide.m_dropShadowEnabled = json["dropShadowEnabled"].toBool(true);
     if (json.contains("dropShadowColor")) {
-        slide.m_dropShadowColor = QColor(json["dropShadowColor"].toString("#000000"));
+        slide.m_dropShadowColor = colorFromJson(json["dropShadowColor"], "#000000");
     }
     slide.m_dropShadowOffsetX = json["dropShadowOffsetX"].toInt(2);
     slide.m_dropShadowOffsetY = json["dropShadowOffsetY"].toInt(2);
@@ -335,14 +351,14 @@ Slide Slide::fromJson(const QJsonObject& json)
     // Phase 3: Text legibility - Background overlay
     slide.m_overlayEnabled = json["overlayEnabled"].toBool(false);
     if (json.contains("overlayColor")) {
-        slide.m_overlayColor = QColor(json["overlayColor"].toString("#80000000"));
+        slide.m_overlayColor = colorFromJson(json["overlayColor"], "#80000000");
     }
     slide.m_overlayBlur = json["overlayBlur"].toInt(0);
 
     // Phase 3: Text legibility - Text container
     slide.m_textContainerEnabled = json["textContainerEnabled"].toBool(false);
     if (json.contains("textContainerColor")) {
-        slide.m_textContainerColor = QColor(json["textContainerColor"].toString("#80000000"));
+        slide.m_textContainerColor = colorFromJson(json["textContainerColor"], "#80000000");
     }
     slide.m_textContainerPadding = json["textContainerPadding"].toInt(20);
     slide.m_textContainerRadius = json["textContainerRadius"].toInt(8);
@@ -351,7 +367,7 @@ Slide Slide::fromJson(const QJsonObject& json)
     // Phase 3: Text legibility - Text band
     slide.m_textBandEnabled = json["textBandEnabled"].toBool(false);
     if (json.contains("textBandColor")) {
-        slide.m_textBandColor = QColor(json["textBandColor"].toString("#80000000"));
+        slide.m_textBandColor = colorFromJson(json["textBandColor"], "#80000000");
     }
     slide.m_textBandBlur = json["textBandBlur"].toInt(0);
 
@@ -411,28 +427,22 @@ QJsonObject TextZone::toJson() const
     json["horizontalAlignment"] = horizontalAlignment;
     json["verticalAlignment"] = verticalAlignment;
 
-    // Per-zone legibility: Drop shadow
+    // Per-zone legibility, also of effects that are off: Drop shadow
     json["dropShadowEnabled"] = dropShadowEnabled;
-    if (dropShadowEnabled) {
-        json["dropShadowColor"] = dropShadowColor.name(QColor::HexArgb);
-        json["dropShadowOffsetX"] = dropShadowOffsetX;
-        json["dropShadowOffsetY"] = dropShadowOffsetY;
-        json["dropShadowBlur"] = dropShadowBlur;
-    }
+    json["dropShadowColor"] = dropShadowColor.name(QColor::HexArgb);
+    json["dropShadowOffsetX"] = dropShadowOffsetX;
+    json["dropShadowOffsetY"] = dropShadowOffsetY;
+    json["dropShadowBlur"] = dropShadowBlur;
 
     // Per-zone legibility: Text container
     json["textContainerEnabled"] = textContainerEnabled;
-    if (textContainerEnabled) {
-        json["textContainerColor"] = textContainerColor.name(QColor::HexArgb);
-        json["textContainerPadding"] = textContainerPadding;
-        json["textContainerRadius"] = textContainerRadius;
-    }
+    json["textContainerColor"] = textContainerColor.name(QColor::HexArgb);
+    json["textContainerPadding"] = textContainerPadding;
+    json["textContainerRadius"] = textContainerRadius;
 
     // Per-zone legibility: Text band
     json["textBandEnabled"] = textBandEnabled;
-    if (textBandEnabled) {
-        json["textBandColor"] = textBandColor.name(QColor::HexArgb);
-    }
+    json["textBandColor"] = textBandColor.name(QColor::HexArgb);
 
     return json;
 }
@@ -443,9 +453,9 @@ TextZone TextZone::fromJson(const QJsonObject& json)
     zone.id = json["id"].toString();
     zone.text = json["text"].toString();
     zone.richText = json["richText"].toString();
-    zone.textColor = QColor(json["textColor"].toString("#ffffff"));
+    zone.textColor = colorFromJson(json["textColor"], "#ffffff");
     zone.fontFamily = json["fontFamily"].toString("Arial");
-    zone.fontSize = json["fontSize"].toInt(48);
+    zone.fontSize = fontSizeFromJson(json["fontSize"]);
     zone.x = json["x"].toDouble(0.1);
     zone.y = json["y"].toDouble(0.0);
     zone.width = json["width"].toDouble(0.8);
@@ -456,7 +466,7 @@ TextZone TextZone::fromJson(const QJsonObject& json)
     // Per-zone legibility: Drop shadow
     zone.dropShadowEnabled = json["dropShadowEnabled"].toBool(true);
     if (json.contains("dropShadowColor"))
-        zone.dropShadowColor = QColor(json["dropShadowColor"].toString("#80000000"));
+        zone.dropShadowColor = colorFromJson(json["dropShadowColor"], "#80000000");
     zone.dropShadowOffsetX = json["dropShadowOffsetX"].toInt(2);
     zone.dropShadowOffsetY = json["dropShadowOffsetY"].toInt(2);
     zone.dropShadowBlur = json["dropShadowBlur"].toInt(4);
@@ -464,14 +474,14 @@ TextZone TextZone::fromJson(const QJsonObject& json)
     // Per-zone legibility: Text container
     zone.textContainerEnabled = json["textContainerEnabled"].toBool(false);
     if (json.contains("textContainerColor"))
-        zone.textContainerColor = QColor(json["textContainerColor"].toString("#80000000"));
+        zone.textContainerColor = colorFromJson(json["textContainerColor"], "#80000000");
     zone.textContainerPadding = json["textContainerPadding"].toInt(20);
     zone.textContainerRadius = json["textContainerRadius"].toInt(8);
 
     // Per-zone legibility: Text band
     zone.textBandEnabled = json["textBandEnabled"].toBool(false);
     if (json.contains("textBandColor"))
-        zone.textBandColor = QColor(json["textBandColor"].toString("#80000000"));
+        zone.textBandColor = colorFromJson(json["textBandColor"], "#80000000");
 
     return zone;
 }

@@ -34,6 +34,9 @@ public:
     explicit ThemeEditorDialog(SettingsManager* settings, QWidget* parent = nullptr);
     ThemeEditorDialog(SettingsManager* settings, const Theme& theme, QWidget* parent = nullptr);
 
+    /// Names of other themes, which can't be chosen
+    void setTakenNames(const QStringList& names) { m_takenNames = names; }
+
     // Get the configured theme
     Theme theme() const;
 
@@ -86,7 +89,8 @@ private:
 
     // State
     bool m_isNewTheme;
-    QString m_originalName;
+    Theme m_original;            ///< For what can't be edited here, such as the shadow
+    QStringList m_takenNames;
 
     // Current values for color buttons
     QColor m_backgroundColor;

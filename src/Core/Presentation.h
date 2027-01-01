@@ -135,6 +135,10 @@ public:
      */
     Slide resolvedSlideAt(int flatIndex) const;
 
+    /// The slides of an item for a slide group that takes its place. They look
+    /// the same there, in any order.
+    QList<Slide> slidesForGroup(int itemIndex) const;
+
     /**
      * @brief Check if a virtual copyright slide should be appended
      *
@@ -250,6 +254,10 @@ public:
      * @deprecated Use totalSlideCount() instead
      */
     int slideCount() const { return totalSlideCount(); }
+
+    /// Builds the slides anew after a setting that they depend on was changed.
+    /// The presentation itself doesn't change, so it isn't "modified".
+    void applySettings();
 
     /**
      * @brief Get a slide by index (alias for slideAt)

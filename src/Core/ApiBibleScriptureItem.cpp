@@ -3,6 +3,7 @@
 
 #include "ApiBibleScriptureItem.h"
 #include "SettingsManager.h"
+#include "VerseReferences.h"
 #include <QJsonArray>
 
 namespace Clarity {
@@ -47,7 +48,7 @@ QString ApiBibleScriptureItem::displaySubtitle() const
     return QStringLiteral("API.bible");
 }
 
-QList<Slide> ApiBibleScriptureItem::generateSlides() const
+QList<Slide> ApiBibleScriptureItem::generateSlides(bool oldReferences) const
 {
     QList<Slide> slides;
 
@@ -122,8 +123,14 @@ QList<Slide> ApiBibleScriptureItem::generateSlides() const
     }
 
     if (m_oneVersePerSlide) {
+        QList<int> numbers;
+        for (const ApiBibleVerse& verse : m_verses)
+            numbers << verse.number;
+        const QStringList references = verseReferences(m_reference, numbers);
+
         // Each verse gets its own slide
-        for (const ApiBibleVerse& verse : m_verses) {
+        for (int i = 0; i < m_verses.count(); ++i) {
+            const ApiBibleVerse& verse = m_verses[i];
             QString bodyText;
             QString bodyRichText;
 
@@ -140,8 +147,10 @@ QList<Slide> ApiBibleScriptureItem::generateSlides() const
             }
 
             if (m_includeVerseReferences) {
-                QString refText = QStringLiteral("%1:%2 (%3)")
-                    .arg(m_reference, QString::number(verse.number), translationLabel);
+                QString reference = verse.reference.isEmpty() ? references[i] : verse.reference;
+                if (oldReferences)
+                    reference = QStringLiteral("%1:%2").arg(m_reference).arg(verse.number);
+                QString refText = QStringLiteral("%1 (%2)").arg(reference, translationLabel);
                 slides.append(createScriptureSlide(refText, bodyText, bodyRichText));
             } else {
                 slides.append(createSlide(bodyText, bodyRichText));
@@ -282,6 +291,9 @@ QJsonObject ApiBibleScriptureItem::toJson() const
         if (!verse.richText.isEmpty()) {
             verseJson["richText"] = verse.richText;
         }
+        if (!verse.reference.isEmpty()) {
+            verseJson["reference"] = verse.reference;
+        }
         versesArray.append(verseJson);
     }
     json["verses"] = versesArray;
@@ -316,9 +328,14 @@ ApiBibleScriptureItem* ApiBibleScriptureItem::fromJson(const QJsonObject& json, 
             verse.number = verseJson["number"].toInt();
             verse.text = verseJson["text"].toString();
             verse.richText = verseJson["richText"].toString();
+            verse.reference = verseJson["reference"].toString();
             item->m_verses.append(verse);
         }
     }
+
+    // Edits are found by the text they were made on
+    if (item->m_includeVerseReferences)
+        item->moveEdits(item->generateSlides(true), item->generateSlides(false));
 
     return item;
 }

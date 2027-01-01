@@ -13,6 +13,7 @@
 #include "Core/SlidePreviewRenderer.h"
 #include "Core/PresentationItem.h"
 #include "Core/SongItem.h"
+#include "Core/PictureJson.h"
 #include "Core/SavedVideos.h"
 #include "Core/ScriptureItem.h"
 #include "Core/EsvScriptureItem.h"
@@ -144,18 +145,6 @@ ControlWindow::ControlWindow(QWidget* parent)
     // Initialize Bible database
     initializeBibleDatabase();
 
-    // Initialize ESV API client with saved key
-    if (m_settingsManager->hasEsvApiKey()) {
-        m_esvApiClient->setApiKey(m_settingsManager->esvApiKey());
-    }
-    // Restore cached verse count from settings
-    m_esvApiClient->addCachedVerses(m_settingsManager->esvCachedVerseCount());
-
-    // Initialize API.bible client with saved key
-    if (m_settingsManager->hasApiBibleApiKey()) {
-        m_apiBibleClient->setApiKey(m_settingsManager->apiBibleApiKey());
-    }
-
     // Load song library
     const bool firstStart = !QFile::exists(m_songLibrary->storage().path());
     m_songLibrary->loadLibrary();
@@ -198,10 +187,7 @@ ControlWindow::ControlWindow(QWidget* parent)
         m_remoteServer->setPort(m_settingsManager->remoteControlPort());
         m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                m_settingsManager->remoteControlPin());
-        if (m_remoteServer->start()) {
-            qDebug() << "Remote control server started at" << m_remoteServer->serverUrl();
-            m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
-        }
+        startRemoteServer();
     }
 
     // Connect remote server signals
@@ -231,6 +217,8 @@ ControlWindow::ControlWindow(QWidget* parent)
         }
     });
 
+    m_mediaLibrary->setUsageCheck([this](const QString& path) { return usesVideo(path); });
+
     // Update remote server settings when they change
     connect(m_settingsManager, &SettingsManager::remoteControlSettingsChanged, this, [this]() {
         bool shouldBeRunning = m_settingsManager->remoteControlEnabled();
@@ -245,30 +233,24 @@ ControlWindow::ControlWindow(QWidget* parent)
                 m_remoteServer->setPort(newPort);
                 m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                        m_settingsManager->remoteControlPin());
-                if (m_remoteServer->start()) {
-                    qDebug() << "Remote control server started at" << m_remoteServer->serverUrl();
-                    m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
-                }
+                startRemoteServer();
             } else if (currentPort != newPort) {
                 // Port changed - restart on new port
                 m_remoteServer->stop();
                 m_remoteServer->setPort(newPort);
                 m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                        m_settingsManager->remoteControlPin());
-                if (m_remoteServer->start()) {
-                    qDebug() << "Remote control server restarted at" << m_remoteServer->serverUrl();
-                    m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
-                }
+                startRemoteServer();
             } else {
                 // Just update PIN settings
                 m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                        m_settingsManager->remoteControlPin());
             }
-        } else if (isRunning) {
+        } else {
             // Stop the server
-            m_remoteServer->stop();
-            m_remoteStatusLabel->setText("");
-            qDebug() << "Remote control server stopped";
+            if (isRunning)
+                m_remoteServer->stop();
+            m_remoteStatusLabel->setText("");   // or a message that it couldn't start
         }
     });
 
@@ -280,10 +262,10 @@ ControlWindow::ControlWindow(QWidget* parent)
     });
     connect(m_autoAdvanceTimer, &AutoAdvanceTimer::stateChanged, this, [this]() {
         m_livePreviewPanel->setAutoAdvanceActive(m_autoAdvanceTimer->isActive());
+        // First the time, which also removes an earlier "(paused)"
+        m_livePreviewPanel->setAutoAdvanceCountdown(m_autoAdvanceTimer->remainingSeconds(),
+                                                    m_autoAdvanceTimer->totalDuration());
         m_livePreviewPanel->setAutoAdvancePaused(m_autoAdvanceTimer->isPaused());
-        if (!m_autoAdvanceTimer->isActive()) {
-            m_livePreviewPanel->setAutoAdvanceCountdown(0, 0);
-        }
         broadcastAutoAdvanceState();
     });
 
@@ -443,6 +425,9 @@ void ControlWindow::setupUI()
     m_slideMenu->addAction(tr("Apply Theme to Current Slide..."), this, &ControlWindow::onApplyThemeToSlide);
     m_slideMenu->addAction(tr("Apply Theme to &Group..."), QKeySequence("Ctrl+Shift+T"), this, &ControlWindow::onApplyThemeToGroup);
     m_slideMenu->addAction(tr("Clone &Format to Group"), QKeySequence("Ctrl+Shift+F"), this, &ControlWindow::onCloneFormatToGroup);
+    m_slideMenu->addSeparator();
+    m_slideMenu->addAction(tr("Set Auto-Advance..."), this, &ControlWindow::onSetSlideAutoAdvance);
+    m_slideMenu->addAction(tr("Set Auto-Advance for Group..."), this, &ControlWindow::onSetGroupAutoAdvance);
 
     // View menu
     m_viewMenu = menuBar->addMenu(tr("&View"));
@@ -738,6 +723,7 @@ void ControlWindow::setupUI()
     // Right panel: Live preview
     m_livePreviewPanel = new LivePreviewPanel(this);
     m_livePreviewPanel->setSettingsManager(m_settingsManager);
+    m_livePreviewPanel->setRedLetterColor(m_settingsManager->redLetterColor());
     contentLayout->addWidget(m_livePreviewPanel);
 
     // Wrap content in a widget for the splitter
@@ -1369,6 +1355,12 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
     // operator may have blacked the screen out. Sending only to this display,
     // rather than calling showLive(), leaves that choice intact
     // and doesn't disturb displays that are already running.
+
+    // Also without a presentation: after a crash of this app, the confidence
+    // monitor still shows the countdown of back then
+    if (clientType == "confidence")
+        broadcastAutoAdvanceState();
+
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation || presentation->slideCount() == 0)
         return;
@@ -1385,8 +1377,7 @@ void ControlWindow::sendCurrentStateTo(const QString& clientType)
     m_ipcServer->sendToClientType(clientType, liveOutputMessage());
 
     // The countdown stopped if the output went away
-    if (clientType == "output")
-        startAutoAdvanceForCurrentSlide();
+    updateAutoAdvanceForAudience();
 }
 
 void ControlWindow::onPrevSlide()
@@ -1500,16 +1491,46 @@ void ControlWindow::onMessageReceived(QLocalSocket* client, const QJsonObject& m
 
 void ControlWindow::onSettings()
 {
+    countEsvVerses();
     SettingsDialog dialog(m_settingsManager, this);
     dialog.setBibleDatabase(m_bibleDatabase);
     dialog.setThemeManager(m_themeManager);
     dialog.setSongLibrary(m_songLibrary);
+
+    // What the text of slides depends on
+    const auto slideSettings = [this] {
+        return QVariantList{m_settingsManager->showCcliOnTitleSlides(), m_settingsManager->ccliLicenseNumber(),
+                            m_settingsManager->showCopyrightSlide(), m_settingsManager->redLettersEnabled(),
+                            m_settingsManager->scriptureReferencePosition()};
+    };
+    const QVariantList before = slideSettings();
     dialog.exec();
+    if (m_presentationModel->presentation() && slideSettings() != before)
+        m_presentationModel->presentation()->applySettings();
+    applyRedLetterColor();
+    m_slideDelegate->invalidateCache();   // backgrounds can be different as well
+    m_slideGridView->viewport()->update();
 
     // Some settings change how the live slide looks (themes, colors). Apply
     // them now, on purpose, and not at some later unrelated edit.
     m_liveSource = {};
     refreshLive();
+}
+
+bool ControlWindow::usesVideo(const QString& path) const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return false;
+    SharedPictures pictures;
+    const PictureJson::Sharing sharing(pictures);   // only the paths matter here
+    return SavedVideos::isUsed(presentation->toJson(), path);
+}
+
+void ControlWindow::applyRedLetterColor()
+{
+    const QString color = m_settingsManager->redLetterColor();
+    m_slideDelegate->setRedLetterColor(color);
+    m_livePreviewPanel->setRedLetterColor(color);
 }
 
 void ControlWindow::updateWindowTitle()
@@ -1652,11 +1673,7 @@ void ControlWindow::onScreenStatus(const QJsonObject& status)
         m_confidenceVisible = visible;
     } else if (clientType == "output" && m_outputVisible != visible) {
         m_outputVisible = visible;
-        // Don't advance through slides nobody can see
-        if (visible)
-            startAutoAdvanceForCurrentSlide();
-        else
-            m_autoAdvanceTimer->stop();
+        updateAutoAdvanceForAudience();
     }
     updatePreviewStates();
 }
@@ -1676,7 +1693,7 @@ void ControlWindow::sendScreenSettings()
 void ControlWindow::updatePreviewStates()
 {
     // If the client disconnected entirely, it's no longer visible
-    bool wasOutputVisible = m_outputVisible;
+    const bool hadAudience = hasAudienceOutput();
     if (!m_ipcServer->hasClientType("output"))
         m_outputVisible = false;
     if (!m_ipcServer->hasClientType("confidence"))
@@ -1694,10 +1711,8 @@ void ControlWindow::updatePreviewStates()
     m_slideGridView->viewport()->update();
     m_slideListView->viewport()->update();
 
-    // Stop auto-advance if output just went away
-    if (wasOutputVisible && !m_outputVisible) {
-        m_autoAdvanceTimer->stop();
-    }
+    if (hadAudience && !hasAudienceOutput())
+        updateAutoAdvanceForAudience();
 }
 
 void ControlWindow::applySlidePreviewSize(const QString& size)
@@ -1865,6 +1880,8 @@ void ControlWindow::addSlideWithTemplate(SlideTemplate tmpl)
     // Let the user fill in content before committing
     SlideEditorDialog dialog(m_settingsManager, m_mediaLibrary, m_thumbnailGenerator, this);
     dialog.setSlide(newSlide);
+    if (currentGroup)
+        dialog.setGroupAutoAdvance(currentGroup->defaultAutoAdvanceDuration());
     if (dialog.exec() != QDialog::Accepted) return;
 
     saveUndoSnapshot(tr("Add Slide"));
@@ -1907,6 +1924,7 @@ void ControlWindow::onEditSlide()
     // Open editor dialog
     SlideEditorDialog dialog(m_settingsManager, m_mediaLibrary, m_thumbnailGenerator, this);
     dialog.setSlide(currentSlide);
+    dialog.setGroupAutoAdvance(groupAutoAdvance(index));
 
     if (dialog.exec() == QDialog::Accepted) {
         saveUndoSnapshot(tr("Edit Slide"));
@@ -2097,6 +2115,9 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
     QAction* autoAdvanceAction = contextMenu.addAction(tr("Set Auto-Advance..."));
     connect(autoAdvanceAction, &QAction::triggered, this, &ControlWindow::onSetSlideAutoAdvance);
 
+    QAction* groupAutoAdvanceAction = contextMenu.addAction(tr("Set Auto-Advance for Group..."));
+    connect(groupAutoAdvanceAction, &QAction::triggered, this, &ControlWindow::onSetGroupAutoAdvance);
+
     // Enable/disable actions based on whether a slide is selected
     bool hasSelection = index.isValid();
     editAction->setEnabled(hasSelection);
@@ -2105,6 +2126,7 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
     applyThemeToGroupAction->setEnabled(hasSelection);
     cloneFormatAction->setEnabled(hasSelection);
     autoAdvanceAction->setEnabled(hasSelection);
+    groupAutoAdvanceAction->setEnabled(hasSelection);
 
     // Section operations for song slides
     if (hasSelection) {
@@ -2272,12 +2294,14 @@ void ControlWindow::onSetSlideAutoAdvance()
     int flatIndex = sourceIndex.row();
     if (explainAutomaticSlide(flatIndex)) return;
     Slide slide = presentation->slideAt(flatIndex);
+    const int groupTime = groupAutoAdvance(flatIndex);
 
     bool ok;
     int duration = QInputDialog::getInt(
         this,
         tr("Set Auto-Advance"),
-        tr("Duration in seconds (0 = disabled):"),
+        groupTime > 0 ? tr("Duration in seconds (0 = use the group's %1 seconds):").arg(groupTime)
+                      : tr("Duration in seconds (0 = disabled):"),
         slide.autoAdvanceDuration(),
         0, 300, 1, &ok);
 
@@ -2287,6 +2311,47 @@ void ControlWindow::onSetSlideAutoAdvance()
     slide.setAutoAdvanceDuration(duration);
     presentation->updateSlide(flatIndex, slide);
     markDirty();
+}
+
+void ControlWindow::onSetGroupAutoAdvance()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!presentation) return;
+
+    const int viewedSlide = presentation->viewedSlideIndex();
+    if (viewedSlide >= 0 && explainAutomaticSlide(viewedSlide)) return;
+
+    PresentationItem* item = presentation->itemAt(presentation->viewedItemIndex());
+    if (!item) {
+        QMessageBox::information(this, tr("No Slide Selected"),
+                                 tr("Please select a slide to identify the group."));
+        return;
+    }
+
+    // While the dialog is open, a clicker or the phone can change slides, but
+    // not the playlist, so the item stays valid
+    bool ok;
+    const int duration = QInputDialog::getInt(
+        this,
+        tr("Set Auto-Advance for Group"),
+        tr("Seconds for each slide of \"%1\" (0 = disabled).\n"
+           "Slides with a duration of their own keep it.").arg(item->displayName()),
+        item->defaultAutoAdvanceDuration(),
+        0, 300, 1, &ok);
+
+    if (!ok || duration == item->defaultAutoAdvanceDuration()) return;
+
+    saveUndoSnapshot(tr("Set Auto-Advance for Group"));
+    item->setDefaultAutoAdvanceDuration(duration);
+    markDirty();
+}
+
+int ControlWindow::groupAutoAdvance(int flatIndex) const
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    const SlidePosition position = presentation->positionForFlatIndex(flatIndex);
+    PresentationItem* item = position.isValid() ? presentation->itemAt(position.itemIndex) : nullptr;
+    return item ? item->defaultAutoAdvanceDuration() : 0;
 }
 
 int ControlWindow::autoAdvanceDuration() const
@@ -2301,13 +2366,23 @@ void ControlWindow::startAutoAdvanceForCurrentSlide()
 {
     m_liveAutoAdvance = autoAdvanceDuration();
 
-    // Don't start auto-advance if output is not actively displaying
-    if (!m_outputVisible || m_isBlackout || m_isWhiteout || m_isTextCleared || m_isBackgroundCleared
+    // Don't start auto-advance if nobody can see the slide
+    if (!hasAudienceOutput() || m_isBlackout || m_isWhiteout || m_isTextCleared || m_isBackgroundCleared
         || m_liveAutoAdvance <= 0) {
         m_autoAdvanceTimer->stop();
         return;
     }
     m_autoAdvanceTimer->startCountdown(m_liveAutoAdvance);
+}
+
+void ControlWindow::updateAutoAdvanceForAudience()
+{
+    // Don't advance through slides nobody can see. A countdown that others are
+    // already watching goes on (or stays paused) when another display joins.
+    if (!hasAudienceOutput())
+        m_autoAdvanceTimer->stop();
+    else if (!m_autoAdvanceTimer->isActive())
+        startAutoAdvanceForCurrentSlide();
 }
 
 void ControlWindow::broadcastAutoAdvanceState()
@@ -2683,12 +2758,9 @@ void ControlWindow::initializeBibleDatabase()
 void ControlWindow::onInsertScripture()
 {
     // Sync API keys from settings in case they were changed
-    if (m_settingsManager->hasEsvApiKey()) {
-        m_esvApiClient->setApiKey(m_settingsManager->esvApiKey());
-    }
-    if (m_settingsManager->hasApiBibleApiKey()) {
-        m_apiBibleClient->setApiKey(m_settingsManager->apiBibleApiKey());
-    }
+    m_esvApiClient->setApiKey(m_settingsManager->esvApiKey());
+    m_apiBibleClient->setApiKey(m_settingsManager->apiBibleApiKey());
+    countEsvVerses();
 
     ScriptureInsertDialog dialog(m_bibleDatabase, m_esvApiClient, m_apiBibleClient,
                                   m_settingsManager, m_themeManager, this);
@@ -2748,14 +2820,9 @@ void ControlWindow::onInsertScripture()
         esvItem->setIncludeHeaderSlide(true);
         esvItem->setItemStyle(page->slideStyle());
 
-        // Track cached verse count (per ESV API terms: max 500 cached verses)
-        m_esvApiClient->addCachedVerses(passage.verseCount);
-        m_settingsManager->setEsvCachedVerseCount(m_esvApiClient->cachedVerseCount());
-
         m_presentationModel->insertItem(insertItemIndex, esvItem);
         qDebug() << "Inserted ESV scripture item:" << esvItem->displayName()
-                 << "(" << passage.verseCount << "verses, total cached:"
-                 << m_esvApiClient->cachedVerseCount() << ")";
+                 << "(" << passage.verseCount << "verses)";
         break;
     }
     case ScriptureInsertDialog::ScriptureSource::ApiBible: {
@@ -2781,6 +2848,21 @@ void ControlWindow::onInsertScripture()
     }
 
     showItem(insertItemIndex);
+}
+
+void ControlWindow::countEsvVerses()
+{
+    // Counted afresh each time: verses also come and go by deleting, undoing
+    // and opening files
+    int count = 0;
+    if (Presentation* presentation = m_presentationModel->presentation()) {
+        for (PresentationItem* item : presentation->items()) {
+            if (auto* esvItem = qobject_cast<EsvScriptureItem*>(item))
+                count += esvItem->verseCount();
+        }
+    }
+    m_esvApiClient->setCachedVerseCount(count);
+    m_settingsManager->setEsvCachedVerseCount(count);
 }
 
 void ControlWindow::onPurgeEsvCache()
@@ -2814,7 +2896,7 @@ void ControlWindow::onPurgeEsvCache()
         tr("This will remove the cached text from %1 ESV scripture item(s) "
            "(%2 verses) in the current presentation.\n\n"
            "The items will remain in the presentation but will show placeholder text. "
-           "This action cannot be undone.\n\n"
+           "You can undo this until you close the presentation.\n\n"
            "Continue?")
             .arg(esvItemCount).arg(esvVerseCount),
         QMessageBox::Yes | QMessageBox::No);
@@ -2835,10 +2917,6 @@ void ControlWindow::onPurgeEsvCache()
             }
         }
     }
-
-    // Reset cached verse count
-    m_esvApiClient->resetCachedVerseCount();
-    m_settingsManager->setEsvCachedVerseCount(0);
 
     qDebug() << "Purged ESV cache: removed" << esvVerseCount << "cached verses from"
              << esvItemCount << "items";
@@ -3240,6 +3318,7 @@ void ControlWindow::onUpdateLibraryGroup()
     if (libGroup.id == 0) return;  // Not found
 
     libGroup.slides = groupItem->cachedSlides();
+    libGroup.defaultAutoAdvanceDuration = groupItem->defaultAutoAdvanceDuration();
     libGroup.name = groupItem->name();
     libGroup.lastUsed = QDateTime::currentDateTime();
     m_slideGroupLibrary->updateGroup(libId, libGroup);
@@ -3264,6 +3343,7 @@ void ControlWindow::autoSyncCurrentGroupToLibrary()
     if (libGroup.id == 0) return;
 
     libGroup.slides = groupItem->cachedSlides();
+    libGroup.defaultAutoAdvanceDuration = groupItem->defaultAutoAdvanceDuration();
     libGroup.name = groupItem->name();
     libGroup.lastUsed = QDateTime::currentDateTime();
     m_slideGroupLibrary->updateGroup(libId, libGroup);
@@ -3282,6 +3362,7 @@ void ControlWindow::onInsertSlideGroupFromLibrary(int groupId)
     // Deep copy: create a new SlideGroupItem from the library group's slides
     SlideGroupItem* groupItem = new SlideGroupItem(group.name, group.slides);
     groupItem->setLibraryGroupId(groupId);
+    groupItem->setDefaultAutoAdvanceDuration(group.defaultAutoAdvanceDuration);
 
     const int insertItemIndex = newItemIndex();
 
@@ -3316,6 +3397,7 @@ void ControlWindow::onSaveCurrentGroupToLibrary()
     LibrarySlideGroup group;
     group.name = name;
     group.slides = slides;
+    group.defaultAutoAdvanceDuration = item->defaultAutoAdvanceDuration();
     group.dateAdded = QDateTime::currentDateTime();
 
     m_slideGroupLibrary->addGroup(group);
@@ -3409,6 +3491,7 @@ void ControlWindow::onApplyThemeToSlide()
             // For CustomSlideItem and SlideGroupItem, we can update the individual slide
             Slide slide = m_presentationModel->getSlide(flatIndex);
             theme.applyToSlide(slide);
+            slide.setHasExplicitBackground(true);   // the theme's, not an inherited one
             m_presentationModel->updateSlide(flatIndex, slide);
 
             qDebug() << "Applied theme" << theme.name() << "to slide" << flatIndex;
@@ -3454,6 +3537,7 @@ void ControlWindow::onApplyThemeToGroup()
             for (int i = 0; i < slides.count(); ++i) {
                 Slide slide = slides[i];
                 theme.applyToSlide(slide);
+                slide.setHasExplicitBackground(true);
                 groupItem->updateSlide(i, slide);
             }
             // Invalidate cache to reflect changes
@@ -3476,6 +3560,33 @@ void ControlWindow::onApplyThemeToGroup()
         qDebug() << "Applied theme" << theme.name() << "to group" << item->displayName()
                  << "(" << item->slideCount() << "slides)";
     }
+}
+
+/// The text zones of a slide with the look of another slide. Zones are matched
+/// by what they are for, such as "title" or "body".
+static QList<TextZone> styledZones(const Slide& slide, const Slide& look)
+{
+    QList<TextZone> zones = slide.textZones();
+    for (TextZone& zone : zones) {
+        if (!look.hasTextZones()) {
+            zone.textColor = look.textColor();
+            zone.fontFamily = look.fontFamily();
+        }
+        for (TextZone styled : look.textZones()) {
+            if (styled.id != zone.id) continue;
+            styled.text = zone.text;
+            styled.richText = zone.richText;
+            // The position belongs to the template
+            styled.x = zone.x;
+            styled.y = zone.y;
+            styled.width = zone.width;
+            styled.height = zone.height;
+            styled.verticalAlignment = zone.verticalAlignment;
+            zone = styled;
+            break;
+        }
+    }
+    return zones;
 }
 
 void ControlWindow::onCloneFormatToGroup()
@@ -3503,7 +3614,9 @@ void ControlWindow::onCloneFormatToGroup()
     saveUndoSnapshot(tr("Clone Format"));
 
     // Get the source slide to clone formatting from
-    Slide sourceSlide = m_presentationModel->getSlide(flatIndex);
+    // As it is seen: if it inherits its background, its own one was never shown
+    const Slide sourceSlide = presentation->resolvedSlideAt(flatIndex);
+    const SlideStyle style = SlideStyle::fromSlide(sourceSlide);
 
     // Apply formatting to all slides in the group/item
     if (auto* groupItem = qobject_cast<SlideGroupItem*>(item)) {
@@ -3511,61 +3624,15 @@ void ControlWindow::onCloneFormatToGroup()
         QList<Slide> slides = groupItem->slides();
         for (int i = 0; i < slides.count(); ++i) {
             Slide& slide = slides[i];
-            // Copy all formatting properties (but not text content)
-            slide.setBackgroundType(sourceSlide.backgroundType());
-            slide.setBackgroundColor(sourceSlide.backgroundColor());
-            slide.setGradientStops(sourceSlide.gradientStops());
-            slide.setGradientType(sourceSlide.gradientType());
-            slide.setGradientAngle(sourceSlide.gradientAngle());
-            slide.setRadialCenterX(sourceSlide.radialCenterX());
-            slide.setRadialCenterY(sourceSlide.radialCenterY());
-            slide.setRadialRadius(sourceSlide.radialRadius());
-            slide.setBackgroundImageData(sourceSlide.backgroundImageData());
-            slide.setBackgroundImagePath(sourceSlide.backgroundImagePath());
-            slide.setBackgroundVideoPath(sourceSlide.backgroundVideoPath());
-            slide.setVideoLoop(sourceSlide.videoLoop());
-            slide.setTextColor(sourceSlide.textColor());
-            slide.setFontFamily(sourceSlide.fontFamily());
-            slide.setFontSize(sourceSlide.fontSize());
-            // Drop shadow
-            slide.setDropShadowEnabled(sourceSlide.dropShadowEnabled());
-            slide.setDropShadowColor(sourceSlide.dropShadowColor());
-            slide.setDropShadowOffsetX(sourceSlide.dropShadowOffsetX());
-            slide.setDropShadowOffsetY(sourceSlide.dropShadowOffsetY());
-            slide.setDropShadowBlur(sourceSlide.dropShadowBlur());
-            // Overlay
-            slide.setOverlayEnabled(sourceSlide.overlayEnabled());
-            slide.setOverlayColor(sourceSlide.overlayColor());
-            slide.setOverlayBlur(sourceSlide.overlayBlur());
-            // Text container
-            slide.setTextContainerEnabled(sourceSlide.textContainerEnabled());
-            slide.setTextContainerColor(sourceSlide.textContainerColor());
-            slide.setTextContainerPadding(sourceSlide.textContainerPadding());
-            slide.setTextContainerRadius(sourceSlide.textContainerRadius());
-            slide.setTextContainerBlur(sourceSlide.textContainerBlur());
-            // Text band
-            slide.setTextBandEnabled(sourceSlide.textBandEnabled());
-            slide.setTextBandColor(sourceSlide.textBandColor());
-            slide.setTextBandBlur(sourceSlide.textBandBlur());
-
+            style.applyTo(slide);
+            slide.setHasExplicitBackground(true);
+            slide.setTextZones(styledZones(slide, sourceSlide));
             groupItem->updateSlide(i, slide);
         }
         // Invalidate cache to reflect changes
         groupItem->invalidateSlideCache();
     } else {
         // For SongItem, ScriptureItem, and CustomSlideItem, use item-level styling
-        SlideStyle style;
-        style.backgroundColor = sourceSlide.backgroundColor();
-        style.textColor = sourceSlide.textColor();
-        style.fontFamily = sourceSlide.fontFamily();
-        style.fontSize = sourceSlide.fontSize();
-        style.backgroundType = sourceSlide.backgroundType();
-        style.gradientStops = sourceSlide.gradientStops();
-        style.gradientType = sourceSlide.gradientType();
-        style.gradientAngle = sourceSlide.gradientAngle();
-        style.radialCenterX = sourceSlide.radialCenterX();
-        style.radialCenterY = sourceSlide.radialCenterY();
-        style.radialRadius = sourceSlide.radialRadius();
         item->setItemStyle(style);
     }
 
@@ -3595,8 +3662,6 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
     Presentation* presentation = m_presentationModel->presentation();
     if (!presentation) return;
 
-    saveUndoSnapshot(tr("Set Background"));
-
     // Prepare the background data based on media type
     Slide::BackgroundType bgType;
     QByteArray imageData;
@@ -3617,6 +3682,8 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
         }
     }
 
+    saveUndoSnapshot(tr("Set Background"));
+
     // Helper lambda to apply the background to a single Slide object
     auto applyBackground = [&](Slide& slide) {
         slide.setBackgroundType(bgType);
@@ -3627,6 +3694,7 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
             slide.setBackgroundVideoPath(path);
             slide.setVideoLoop(true);
         }
+        slide.setHasExplicitBackground(true);   // not the one of the slide before
     };
 
     if (!applyToGroup) {
@@ -3640,27 +3708,9 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
         if (qobject_cast<SongItem*>(item) || qobject_cast<ScriptureItem*>(item)) {
             // For SongItem/ScriptureItem, use per-slide style override
             // (same pattern as onApplyThemeToSlide)
-            Slide refSlide = m_presentationModel->getSlide(flatIndex);
-            SlideStyle style;
-            style.backgroundColor = refSlide.backgroundColor();
-            style.textColor = refSlide.textColor();
-            style.fontFamily = refSlide.fontFamily();
-            style.fontSize = refSlide.fontSize();
-            style.backgroundType = bgType;
-            style.gradientStops = refSlide.gradientStops();
-            style.gradientType = refSlide.gradientType();
-            style.gradientAngle = refSlide.gradientAngle();
-            style.radialCenterX = refSlide.radialCenterX();
-            style.radialCenterY = refSlide.radialCenterY();
-            style.radialRadius = refSlide.radialRadius();
-            if (bgType == Slide::Image) {
-                style.backgroundImagePath = path;
-                style.backgroundImageData = imageData;
-            } else {
-                style.backgroundVideoPath = path;
-                style.videoLoop = true;
-            }
-            item->setSlideStyleOverride(pos.slideInItem, style);
+            Slide slide = m_presentationModel->getSlide(flatIndex);
+            applyBackground(slide);
+            item->setSlideStyleOverride(pos.slideInItem, SlideStyle::fromSlide(slide));
         } else {
             // For SlideGroupItem/CustomSlideItem, update the slide directly
             Slide slide = m_presentationModel->getSlide(flatIndex);
@@ -3693,27 +3743,9 @@ void ControlWindow::onMediaDroppedOnSlide(const QModelIndex& proxyIndex, const Q
             groupItem->invalidateSlideCache();
         } else {
             // For SongItem/ScriptureItem, update the item style so regenerated slides get the background
-            SlideStyle style;
-            Slide refSlide = m_presentationModel->getSlide(flatIndex);
-            style.backgroundColor = refSlide.backgroundColor();
-            style.textColor = refSlide.textColor();
-            style.fontFamily = refSlide.fontFamily();
-            style.fontSize = refSlide.fontSize();
-            style.backgroundType = bgType;
-            style.gradientStops = refSlide.gradientStops();
-            style.gradientType = refSlide.gradientType();
-            style.gradientAngle = refSlide.gradientAngle();
-            style.radialCenterX = refSlide.radialCenterX();
-            style.radialCenterY = refSlide.radialCenterY();
-            style.radialRadius = refSlide.radialRadius();
-            if (bgType == Slide::Image) {
-                style.backgroundImagePath = path;
-                style.backgroundImageData = imageData;
-            } else {
-                style.backgroundVideoPath = path;
-                style.videoLoop = true;
-            }
-            item->setItemStyle(style);
+            Slide slide = m_presentationModel->getSlide(flatIndex);
+            applyBackground(slide);
+            item->setItemStyle(SlideStyle::fromSlide(slide));
         }
 
         // Invalidate caches and emit dataChanged for all slides in the item
@@ -3741,7 +3773,10 @@ void ControlWindow::onManageThemes()
     dialog.setWindowTitle(tr("Manage Themes"));
     dialog.exec();
 
-    // No need to apply - this is just for theme management
+    // Scripture can have a theme from the settings. If that one was edited,
+    // apply it now and not at some later unrelated change.
+    m_liveSource = {};
+    refreshLive();
 }
 
 void ControlWindow::setupShortcuts()
@@ -3983,13 +4018,7 @@ void ControlWindow::toggleOutputDisplay()
         // Client received the toggle, flip our visibility tracking
         m_outputVisible = !m_outputVisible;
         updatePreviewStates();
-
-        // Stop or restart auto-advance based on new visibility
-        if (m_outputVisible) {
-            startAutoAdvanceForCurrentSlide();
-        } else {
-            m_autoAdvanceTimer->stop();
-        }
+        updateAutoAdvanceForAudience();
     }
 }
 
@@ -4248,6 +4277,17 @@ void ControlWindow::onRemoteNavigation(const QString& action)
     }
 }
 
+void ControlWindow::startRemoteServer()
+{
+    if (m_remoteServer->start()) {
+        m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
+    } else {
+        // Most likely another program has the port
+        m_remoteStatusLabel->setText(tr("Remote: port %1 can't be used. Choose another one in the settings.")
+                                         .arg(m_remoteServer->port()));
+    }
+}
+
 void ControlWindow::updateRemoteServer()
 {
     if (!m_remoteServer->isRunning()) {
@@ -4262,15 +4302,25 @@ void ControlWindow::updateRemoteServer()
     int currentIndex = pres->currentSlideIndex();
     int totalSlides = pres->slideCount();
 
+    // Template slides, such as scripture with its reference, have zones of text
+    const auto textOf = [](const Slide& slide) {
+        if (slide.slideTemplate() == SlideTemplate::Blank)
+            return slide.text();
+        QStringList texts;
+        for (const TextZone& zone : slide.textZones())
+            texts << zone.text;
+        texts.removeAll(QString());
+        return texts.join('\n');
+    };
     QString currentText;
     QString nextText;
 
     if (currentIndex >= 0 && currentIndex < totalSlides) {
-        currentText = pres->getSlide(currentIndex).text();
+        currentText = textOf(pres->getSlide(currentIndex));
     }
 
     if (currentIndex + 1 < totalSlides) {
-        nextText = pres->getSlide(currentIndex + 1).text();
+        nextText = textOf(pres->getSlide(currentIndex + 1));
     }
 
     m_remoteServer->broadcastSlideUpdate(currentIndex, totalSlides, currentText, nextText);

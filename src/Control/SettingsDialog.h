@@ -39,6 +39,9 @@ public:
     /** Launch the settings tour immediately. Call this to replay it. */
     void startSettingsTour();
 
+    /// Cancel, Escape or the close button
+    void reject() override;
+
     /**
      * @brief Set the Bible database for translation management
      */
@@ -60,7 +63,6 @@ protected:
 private slots:
     void onCategoryChanged(int row);
     void onOkClicked();
-    void onCancelClicked();
     void onConfidenceTextColorClicked();
     void onConfidenceBackgroundColorClicked();
     void onImportTranslationClicked();
@@ -91,6 +93,7 @@ private:
 
     // Confidence monitor display settings
     QFontComboBox* m_confidenceFontComboBox;
+    QString m_shownConfidenceFont;   ///< Differs from the setting if that isn't installed
     QSpinBox* m_confidenceFontSizeSpinBox;
     QPushButton* m_confidenceTextColorButton;
     QPushButton* m_confidenceBackgroundColorButton;

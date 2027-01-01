@@ -5,6 +5,7 @@
 #include "MediaLibrary.h"
 
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QMap>
@@ -100,6 +101,17 @@ void SavedVideos::addFingerprints(QJsonObject& presentation, const QJsonObject& 
     });
     if (!videos.isEmpty())
         presentation[VIDEOS] = videos;
+}
+
+bool SavedVideos::isUsed(const QJsonObject& presentation, const QString& path)
+{
+    bool used = false;
+    QJsonValue root = presentation;
+    forEachPath(root, [&](const QString& other) {
+        used = used || QDir::cleanPath(other) == QDir::cleanPath(path);
+        return other;
+    });
+    return used;
 }
 
 QStringList SavedVideos::locate(QJsonObject& presentation, const QString& folder,

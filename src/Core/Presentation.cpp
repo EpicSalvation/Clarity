@@ -635,6 +635,25 @@ void Presentation::removeSlide(int flatIndex)
     }
 }
 
+QList<Slide> Presentation::slidesForGroup(int itemIndex) const
+{
+    PresentationItem* item = itemAt(itemIndex);
+    if (!item)
+        return {};
+    QList<Slide> slides = item->cachedSlides();
+    const bool themed = qobject_cast<ScriptureItem*>(item) && m_settingsManager && m_themeManager
+        && m_settingsManager->scriptureThemeOverride();
+    for (int i = 0; i < slides.count(); ++i) {
+        if (themed)
+            slides[i] = resolvedSlideAt(flatIndexForPosition(itemIndex, i));
+        // With a style, only the first slide has a background of its own and
+        // the others inherit it. That ends when they change places.
+        if (themed || item->hasCustomStyle())
+            slides[i].setHasExplicitBackground(true);
+    }
+    return slides;
+}
+
 void Presentation::moveSlide(int fromIndex, int toIndex)
 {
     if (fromIndex == toIndex) return;
@@ -684,6 +703,18 @@ void Presentation::onItemChanged()
     m_flatIndexValid = false;
     emit slidesChanged();
     emit presentationModified();
+}
+
+void Presentation::applySettings()
+{
+    updateBookmarks();
+    {
+        const QSignalBlocker blocker(this);
+        for (PresentationItem* item : std::as_const(m_items))
+            item->invalidateSlideCache();
+    }
+    m_flatIndexValid = false;
+    emit slidesChanged();
 }
 
 // === Copyright slide ===

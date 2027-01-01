@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QList>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QPointer>
 
 namespace Clarity {
 
@@ -18,6 +20,7 @@ struct ApiBibleVerse {
     int number;      ///< Verse number (1-indexed)
     QString text;    ///< Verse text content (plain text)
     QString richText;///< HTML with red letter markup: <span class="jesus">...</span>
+    QString reference;///< E.g. "John 3:16", if the verses aren't from one passage
 };
 
 /**
@@ -70,6 +73,12 @@ public:
      */
     void setApiKey(const QString& key);
 
+    /// Where to send requests, if not to the real service
+    void setBaseUrl(const QString& url) { m_baseUrl = url; }
+
+    /// How long to wait for the service before giving up
+    void setTimeout(int ms) { m_timeoutMs = ms; }
+
     /**
      * @brief Get the current API key
      */
@@ -107,6 +116,14 @@ public:
     void searchPassage(const QString& bibleId, const QString& query);
 
     /**
+     * @brief Forget the running passage request. No signal is emitted for it.
+     *
+     * Starting another one does this, too. A running request for the list of
+     * Bibles continues, because the list is kept.
+     */
+    void cancel();
+
+    /**
      * @brief Get the cached list of available Bibles
      */
     QList<ApiBibleVersion> cachedBibles() const { return m_cachedBibles; }
@@ -132,12 +149,20 @@ signals:
      */
     void fetchError(const QString& errorMessage);
 
-private slots:
+private:
     void onBiblesReply(QNetworkReply* reply);
     void onPassageReply(QNetworkReply* reply);
     void onSearchReply(QNetworkReply* reply);
 
-private:
+    /// Sends a passage request, cancelling the previous one
+    void get(const QUrl& url, void (ApiBibleClient::*onReply)(QNetworkReply*));
+
+    /**
+     * @brief Read the JSON of a reply
+     * @return False if there is none. fetchError() was emitted then.
+     */
+    bool readReply(QNetworkReply* reply, QJsonObject& root);
+
     /**
      * @brief Build a network request with the API key header
      */
@@ -146,42 +171,29 @@ private:
     /**
      * @brief Parse the Bibles list response
      */
-    QList<ApiBibleVersion> parseBiblesResponse(const QByteArray& data) const;
+    QList<ApiBibleVersion> parseBiblesResponse(const QJsonObject& root) const;
 
     /**
      * @brief Parse a passage response into an ApiBiblePassage
      */
-    ApiBiblePassage parsePassageResponse(const QByteArray& data) const;
+    ApiBiblePassage parsePassageResponse(const QJsonObject& root) const;
 
     /**
      * @brief Parse a search response into an ApiBiblePassage
      */
-    ApiBiblePassage parseSearchResponse(const QByteArray& data) const;
+    ApiBiblePassage parseSearchResponse(const QJsonObject& root) const;
 
     /**
-     * @brief Strip HTML tags from API.bible content, producing plain text
+     * @brief Parse one passage object (data of a passage reply, or a search result)
      */
-    QString stripHtml(const QString& html) const;
-
-    /**
-     * @brief Convert API.bible HTML to rich text, preserving words-of-Jesus markup
-     *
-     * Converts <span class="wj"> to <span class="jesus"> (matching local Bible convention)
-     * and strips all other HTML tags.
-     * Returns empty string if no wj markup is present.
-     */
-    QString convertToRichText(const QString& html) const;
-
-    /**
-     * @brief Parse verse text with verse number markers into individual verses
-     */
-    QList<ApiBibleVerse> parseVerses(const QString& plainContent, const QString& richContent) const;
+    ApiBiblePassage parsePassage(const QJsonObject& passageObj) const;
 
     QNetworkAccessManager* m_networkManager;
+    QPointer<QNetworkReply> m_reply;   ///< The running passage request
+    QString m_baseUrl;
+    int m_timeoutMs = 20000;
     QString m_apiKey;
     QList<ApiBibleVersion> m_cachedBibles;
-
-    static const QString API_BASE_URL;
 };
 
 } // namespace Clarity

@@ -10,6 +10,25 @@
 #include <QCryptographicHash>
 
 namespace Clarity {
+namespace {
+
+/// Compares the whole files. Pictures of the same size often start alike, for
+/// example uncompressed ones with the same color along one edge.
+bool sameContent(const QString& path1, const QString& path2)
+{
+    QFile file1(path1), file2(path2);
+    if (!file1.open(QIODevice::ReadOnly) || !file2.open(QIODevice::ReadOnly)
+        || file1.size() != file2.size())
+        return false;
+    while (!file1.atEnd()) {
+        const QByteArray part = file1.read(1024 * 1024);
+        if (part.isEmpty() || part != file2.read(1024 * 1024))
+            return false;
+    }
+    return true;
+}
+
+} // namespace
 
 MediaLibrary::MediaLibrary(QObject* parent)
     : QObject(parent)
@@ -79,8 +98,16 @@ void MediaLibrary::loadIndex()
         item.dateAdded = QDateTime::fromString(obj["dateAdded"].toString(), Qt::ISODate);
         item.fileSize = obj["fileSize"].toVariant().toLongLong();
 
+        // The paths are absolute, so they are wrong if the library was copied
+        // to another computer or the user's folder has a new name
+        if (!QFile::exists(item.libraryPath)) {
+            const QString name = item.libraryPath.section('/', -1);
+            if (!name.isEmpty())
+                item.libraryPath = (item.type == Video ? videosPath() : imagesPath()) + '/' + name;
+        }
+
         // Verify file still exists
-        if (QFile::exists(item.libraryPath)) {
+        if (QFileInfo(item.libraryPath).isFile()) {
             m_items.append(item);
         }
     }
@@ -162,9 +189,14 @@ QString MediaLibrary::findByFingerprint(const QString& fingerprint) const
     return QString();
 }
 
-QString MediaLibrary::findExistingMedia(const QString& sourcePath) const
+QString MediaLibrary::findExistingMedia(const QString& sourcePath, MediaType type) const
 {
-    return findByFingerprint(fingerprint(sourcePath));
+    const qint64 size = QFileInfo(sourcePath).size();
+    for (const MediaItem& item : m_items) {
+        if (item.type == type && item.fileSize == size && sameContent(sourcePath, item.libraryPath))
+            return item.libraryPath;
+    }
+    return QString();
 }
 
 QString MediaLibrary::addMedia(const QString& sourcePath, MediaType type)
@@ -176,7 +208,7 @@ QString MediaLibrary::addMedia(const QString& sourcePath, MediaType type)
     }
 
     // Check if already in library
-    QString existing = findExistingMedia(sourcePath);
+    QString existing = findExistingMedia(sourcePath, type);
     if (!existing.isEmpty()) {
         qDebug() << "Media already in library:" << existing;
         return existing;
@@ -189,6 +221,10 @@ QString MediaLibrary::addMedia(const QString& sourcePath, MediaType type)
         qWarning() << "Failed to copy media to library:" << sourcePath << "->" << targetPath;
         return QString();
     }
+
+    // The copy of a write-protected file is write-protected, too, and then
+    // couldn't be deleted from the library
+    QFile::setPermissions(targetPath, QFile::permissions(targetPath) | QFile::WriteOwner | QFile::WriteUser);
 
     // Create media item
     MediaItem item;
@@ -262,8 +298,8 @@ bool MediaLibrary::removeMedia(const QString& libraryPath)
 {
     for (int i = 0; i < m_items.size(); ++i) {
         if (m_items[i].libraryPath == libraryPath) {
-            // Remove the file
-            if (QFile::remove(libraryPath)) {
+            // Remove the file, unless somebody else already did
+            if (!QFile::exists(libraryPath) || QFile::remove(libraryPath)) {
                 m_items.removeAt(i);
                 saveIndex();
                 emit mediaRemoved(libraryPath);

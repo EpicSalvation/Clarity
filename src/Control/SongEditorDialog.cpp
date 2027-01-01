@@ -10,6 +10,7 @@
 #include <QSplitter>
 #include <QLabel>
 #include <QMessageBox>
+#include <QRegularExpression>
 #include <QDebug>
 
 namespace Clarity {
@@ -111,6 +112,8 @@ void SongEditorDialog::setupUI()
     m_sectionTypeCombo->addItem("Tag", "tag");
     m_sectionTypeCombo->addItem("Intro", "intro");
     m_sectionTypeCombo->addItem("Outro", "outro");
+    m_sectionTypeCombo->addItem("Interlude", "interlude");   // these two come from imports
+    m_sectionTypeCombo->addItem("Other", "misc");
     m_sectionTypeCombo->setEnabled(false);
     sectionHeaderLayout->addWidget(m_sectionTypeCombo);
 
@@ -152,7 +155,7 @@ void SongEditorDialog::setupUI()
 
     m_okButton = new QPushButton("OK", this);
     m_okButton->setDefault(true);
-    connect(m_okButton, &QPushButton::clicked, this, &QDialog::accept);
+    connect(m_okButton, &QPushButton::clicked, this, &SongEditorDialog::accept);
     buttonLayout->addWidget(m_okButton);
 
     m_cancelButton = new QPushButton("Cancel", this);
@@ -207,6 +210,39 @@ Song SongEditorDialog::song() const
     result.setSections(sections);
 
     return result;
+}
+
+void SongEditorDialog::accept()
+{
+    // Ask here, while the editor is open. Afterwards the lyrics would be gone.
+    if (m_titleEdit->text().trimmed().isEmpty()) {
+        QMessageBox::warning(this, tr("Missing Title"), tr("Please enter a title for the song."));
+        m_titleEdit->setFocus();
+        return;
+    }
+    QDialog::accept();
+}
+
+/// What the user can change in a song, without the spaces and line ends that
+/// the editor cleans up by itself
+static QStringList editableContent(const Song& song)
+{
+    QStringList content{song.title(), song.author(), song.copyright(), song.ccliNumber()};
+    for (const SongSection& section : song.sections())
+        content << section.type << section.label << section.text;
+    for (QString& text : content)
+        text = text.replace("\r\n", "\n").trimmed();
+    return content;
+}
+
+void SongEditorDialog::reject()
+{
+    if (editableContent(song()) != editableContent(m_originalSong)) {
+        const auto answer = QMessageBox::question(this, windowTitle(), tr("Discard your changes?"),
+                                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Discard) return;
+    }
+    QDialog::reject();
 }
 
 void SongEditorDialog::updateSectionList()
@@ -264,10 +300,9 @@ void SongEditorDialog::onSectionSelectionChanged()
     const SongSection& section = m_sections[newIndex];
 
     // Find and select the type in combo
-    int typeIndex = m_sectionTypeCombo->findData(section.type);
-    if (typeIndex >= 0) {
-        m_sectionTypeCombo->setCurrentIndex(typeIndex);
-    }
+    if (m_sectionTypeCombo->findData(section.type) < 0)
+        m_sectionTypeCombo->addItem(section.type.isEmpty() ? tr("(none)") : section.type, section.type);
+    m_sectionTypeCombo->setCurrentIndex(m_sectionTypeCombo->findData(section.type));
 
     m_sectionLabelEdit->setText(section.label);
     m_sectionTextEdit->setPlainText(section.text);
@@ -285,14 +320,19 @@ void SongEditorDialog::onAddSection()
     saveCurrentSection();
 
     // Determine default label based on existing sections
+    // (a verse in the middle may be missing)
+    static const QRegularExpression numberAtEnd("\\d+$");
     int verseCount = 0;
+    int highest = 0;
     for (const SongSection& s : m_sections) {
-        if (s.type == "verse") verseCount++;
+        if (s.type != "verse") continue;
+        verseCount++;
+        highest = qMax(highest, numberAtEnd.match(s.label).captured().toInt());
     }
 
     SongSection newSection;
     newSection.type = "verse";
-    newSection.label = QString("Verse %1").arg(verseCount + 1);
+    newSection.label = QString("Verse %1").arg(qMax(verseCount, highest) + 1);
     newSection.text = "";
 
     m_sections.append(newSection);
@@ -308,16 +348,15 @@ void SongEditorDialog::onRemoveSection()
         return;
     }
 
-    m_sections.removeAt(m_currentSectionIndex);
-    m_currentSectionIndex = -1;
+    const int removed = m_currentSectionIndex;
+    m_sections.removeAt(removed);
+    m_currentSectionIndex = -1;   // the editor still shows the removed one
 
     updateSectionList();
 
-    // Select previous or first section
+    // Select the one that took its place
     if (!m_sections.isEmpty()) {
-        int newIndex = qMin(m_currentSectionIndex, m_sections.count() - 1);
-        if (newIndex < 0) newIndex = 0;
-        m_sectionList->setCurrentRow(newIndex);
+        m_sectionList->setCurrentRow(qMin(removed, int(m_sections.count()) - 1));
     } else {
         onSectionSelectionChanged();  // Clear the editor
     }
@@ -331,11 +370,7 @@ void SongEditorDialog::onMoveUp()
 
     saveCurrentSection();
 
-    // Swap with previous
-    m_sections.swapItemsAt(m_currentSectionIndex, m_currentSectionIndex - 1);
-    updateSectionList();
-
-    m_sectionList->setCurrentRow(m_currentSectionIndex - 1);
+    moveCurrentSection(-1);
 }
 
 void SongEditorDialog::onMoveDown()
@@ -346,11 +381,18 @@ void SongEditorDialog::onMoveDown()
 
     saveCurrentSection();
 
-    // Swap with next
-    m_sections.swapItemsAt(m_currentSectionIndex, m_currentSectionIndex + 1);
-    updateSectionList();
+    moveCurrentSection(1);
+}
 
-    m_sectionList->setCurrentRow(m_currentSectionIndex + 1);
+void SongEditorDialog::moveCurrentSection(int by)
+{
+    const int from = m_currentSectionIndex;
+    m_sections.swapItemsAt(from, from + by);
+    // The editor's text no longer belongs to this row. Selecting the new row
+    // would save it there, over the lyrics of the other section.
+    m_currentSectionIndex = -1;
+    updateSectionList();
+    m_sectionList->setCurrentRow(from + by);
 }
 
 } // namespace Clarity

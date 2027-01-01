@@ -41,7 +41,12 @@ public:
                                VideoThumbnailGenerator* thumbnailGen, QWidget* parent = nullptr);
 
     void setSlide(const Slide& slide);
+    /// The time of the slide's group, which applies if the slide has none
+    void setGroupAutoAdvance(int seconds);
     Slide slide() const;
+
+    /// Cancel, Escape or the close button. Asks first if something was changed.
+    void reject() override;
 
 private slots:
     void onTemplateChanged(int index);
@@ -74,6 +79,8 @@ private:
     void setVideoFromPath(const QString& path);
     void syncToolbarFromZone(int zoneIndex);
     void syncTextEffectsFromZone(int zoneIndex);
+    static void showValue(QSpinBox* box, int value);
+    void showFont(const QString& family);
 
     SettingsManager* m_settings;
     MediaLibrary* m_mediaLibrary;
@@ -144,6 +151,11 @@ private:
 
     // Current slide data
     Slide m_slide;
+    Slide m_openedSlide;   ///< As the dialog shows it before any change
+
+    /// The gradient controls round to whole percent, so their values are only
+    /// used if the user has changed one
+    bool m_gradientEdited = false;
 
     // Guard against feedback loops when syncing toolbar from zone
     bool m_updatingFromZone = false;

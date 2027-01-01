@@ -162,7 +162,7 @@ public:
     bool hasEsvApiKey() const;
 
     /**
-     * @brief Get the number of ESV verses currently cached across all presentations
+     * @brief Get the number of ESV verses in the open presentation
      *
      * Per ESV API terms, applications may not cache more than 500 verses.
      */

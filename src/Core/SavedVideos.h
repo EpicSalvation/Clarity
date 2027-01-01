@@ -36,5 +36,8 @@ void addFingerprints(QJsonObject& presentation, const QJsonObject& known);
 /// @return the paths of the videos that weren't found
 QStringList locate(QJsonObject& presentation, const QString& folder, const MediaLibrary& library);
 
+/// Whether a video is the background of anything in @p presentation
+bool isUsed(const QJsonObject& presentation, const QString& path);
+
 } // namespace SavedVideos
 } // namespace Clarity

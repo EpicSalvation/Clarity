@@ -175,6 +175,25 @@ void PresentationItem::matchEditsToSlides(const QList<Slide>& generated) const
     m_perSlideStyles = styles;
 }
 
+void PresentationItem::moveEdits(const QList<Slide>& before, const QList<Slide>& after)
+{
+    QHash<QString, QString> newHashes;
+    for (int i = 0; i < before.count() && i < after.count(); ++i)
+        newHashes.insert(textHash(before[i]), textHash(after[i]));
+    for (SlideEdit& edit : m_slideEdits)
+        edit.sourceHash = newHashes.value(edit.sourceHash, edit.sourceHash);
+    invalidateSlideCache();
+}
+
+void PresentationItem::discardTextEdits()
+{
+    for (SlideEdit& edit : m_slideEdits) {
+        edit.hasText = false;
+        copyText(Slide(), edit.values);
+    }
+    invalidateSlideCache();
+}
+
 void PresentationItem::editSlide(int slideIndex, const Slide& edited)
 {
     const QList<Slide> current = cachedSlides();
@@ -470,10 +489,10 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
 
     if (json.contains("style")) {
         QJsonObject styleJson = json["style"].toObject();
-        m_itemStyle.backgroundColor = QColor(styleJson["backgroundColor"].toString("#1e3a8a"));
-        m_itemStyle.textColor = QColor(styleJson["textColor"].toString("#ffffff"));
+        m_itemStyle.backgroundColor = colorFromJson(styleJson["backgroundColor"], "#1e3a8a");
+        m_itemStyle.textColor = colorFromJson(styleJson["textColor"], "#ffffff");
         m_itemStyle.fontFamily = styleJson["fontFamily"].toString("Arial");
-        m_itemStyle.fontSize = styleJson["fontSize"].toInt(48);
+        m_itemStyle.fontSize = fontSizeFromJson(styleJson["fontSize"]);
 
         // Background type
         QString bgTypeStr = styleJson["backgroundType"].toString("solidColor");
@@ -484,14 +503,14 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
                 QJsonArray sa = styleJson["gradientStops"].toArray();
                 for (const auto& v : sa) {
                     QJsonObject so = v.toObject();
-                    m_itemStyle.gradientStops.append(GradientStop(so["position"].toDouble(), QColor(so["color"].toString())));
+                    m_itemStyle.gradientStops.append(GradientStop(so["position"].toDouble(), colorFromJson(so["color"], "#000000")));
                 }
                 while (m_itemStyle.gradientStops.size() < 2)
                     m_itemStyle.gradientStops.append(GradientStop(1.0, QColor("#60a5fa")));
             } else {
                 m_itemStyle.gradientStops = {
-                    GradientStop(0.0, QColor(styleJson["gradientStartColor"].toString("#1e3a8a"))),
-                    GradientStop(1.0, QColor(styleJson["gradientEndColor"].toString("#60a5fa")))
+                    GradientStop(0.0, colorFromJson(styleJson["gradientStartColor"], "#1e3a8a")),
+                    GradientStop(1.0, colorFromJson(styleJson["gradientEndColor"], "#60a5fa"))
                 };
             }
             QString gt = styleJson["gradientType"].toString("linear");
@@ -532,10 +551,10 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
 
             QJsonObject ssJson = it.value().toObject();
             SlideStyle style;
-            style.backgroundColor = QColor(ssJson["backgroundColor"].toString("#1e3a8a"));
-            style.textColor = QColor(ssJson["textColor"].toString("#ffffff"));
+            style.backgroundColor = colorFromJson(ssJson["backgroundColor"], "#1e3a8a");
+            style.textColor = colorFromJson(ssJson["textColor"], "#ffffff");
             style.fontFamily = ssJson["fontFamily"].toString("Arial");
-            style.fontSize = ssJson["fontSize"].toInt(48);
+            style.fontSize = fontSizeFromJson(ssJson["fontSize"]);
 
             QString bgTypeStr = ssJson["backgroundType"].toString("solidColor");
             if (bgTypeStr == "gradient") {
@@ -545,14 +564,14 @@ void PresentationItem::applyBaseJson(const QJsonObject& json)
                     QJsonArray sa = ssJson["gradientStops"].toArray();
                     for (const auto& v : sa) {
                         QJsonObject so = v.toObject();
-                        style.gradientStops.append(GradientStop(so["position"].toDouble(), QColor(so["color"].toString())));
+                        style.gradientStops.append(GradientStop(so["position"].toDouble(), colorFromJson(so["color"], "#000000")));
                     }
                     while (style.gradientStops.size() < 2)
                         style.gradientStops.append(GradientStop(1.0, QColor("#60a5fa")));
                 } else {
                     style.gradientStops = {
-                        GradientStop(0.0, QColor(ssJson["gradientStartColor"].toString("#1e3a8a"))),
-                        GradientStop(1.0, QColor(ssJson["gradientEndColor"].toString("#60a5fa")))
+                        GradientStop(0.0, colorFromJson(ssJson["gradientStartColor"], "#1e3a8a")),
+                        GradientStop(1.0, colorFromJson(ssJson["gradientEndColor"], "#60a5fa"))
                     };
                 }
                 QString gt = ssJson["gradientType"].toString("linear");

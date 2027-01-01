@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QSizePolicy>
 #include <QMimeData>
+#include <QTimer>
 #include <QUrl>
 #include <QDate>
 #include <QDebug>
@@ -545,13 +546,6 @@ void SongLibraryDialog::onNewSong()
 
     if (editor.exec() == QDialog::Accepted) {
         Song song = editor.song();
-
-        if (song.title().isEmpty()) {
-            QMessageBox::warning(this, "Missing Title",
-                "Please enter a title for the song.");
-            return;
-        }
-
         int id = m_library->addSong(song);
         m_library->saveLibrary();
 
@@ -581,14 +575,15 @@ void SongLibraryDialog::onEditSong()
 
     if (editor.exec() == QDialog::Accepted) {
         Song editedSong = editor.song();
-        m_library->updateSong(m_selectedSongId, editedSong);
+        const int id = m_selectedSongId;   // refreshing the list clears the selection
+        m_library->updateSong(id, editedSong);
         m_library->saveLibrary();
 
         refreshSongList();
 
         // Re-select the edited song
         for (int i = 0; i < m_songList->count(); ++i) {
-            if (m_songList->item(i)->data(Qt::UserRole).toInt() == m_selectedSongId) {
+            if (m_songList->item(i)->data(Qt::UserRole).toInt() == id) {
                 m_songList->setCurrentRow(i);
                 break;
             }
@@ -733,7 +728,9 @@ void SongLibraryDialog::dropEvent(QDropEvent* event)
 
     if (!filePaths.isEmpty()) {
         event->acceptProposedAction();
-        importFiles(filePaths);
+        // Afterwards, because the program the files come from waits for the end
+        // of the drop, and the import shows dialogs
+        QTimer::singleShot(0, this, [this, filePaths] { importFiles(filePaths); });
     }
 }
 

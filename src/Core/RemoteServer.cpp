@@ -43,6 +43,8 @@ RemoteServer::RemoteServer(quint16 port, QObject* parent)
     // WebSocket server connections
     connect(m_webSocketServer, &QWebSocketServer::newConnection,
             this, &RemoteServer::onWebSocketConnection);
+
+    connect(&m_pingTimer, &QTimer::timeout, this, &RemoteServer::pingClients);
 }
 
 RemoteServer::~RemoteServer()
@@ -54,6 +56,12 @@ bool RemoteServer::start()
 {
     if (isRunning()) {
         return true;
+    }
+
+    // The WebSocket server needs the next port
+    if (m_port == 65535) {
+        qWarning() << "RemoteServer: Port 65535 can't be used";
+        return false;
     }
 
     // Start HTTP server
@@ -73,6 +81,7 @@ bool RemoteServer::start()
 
     qDebug() << "RemoteServer: Started on" << serverUrl();
     qDebug() << "RemoteServer: WebSocket on port" << (m_port + 1);
+    m_pingTimer.start(m_pingIntervalMs);
     emit runningChanged(true);
     return true;
 }
@@ -85,6 +94,9 @@ void RemoteServer::stop()
         client->deleteLater();
     }
     m_webSocketClients.clear();
+    m_authenticatedClients.clear();
+    m_unansweredPings.clear();
+    m_pingTimer.stop();
 
     // Close all HTTP clients
     for (QTcpSocket* client : m_httpClients) {
@@ -260,6 +272,34 @@ QJsonObject RemoteServer::stateJson() const
     return json;
 }
 
+void RemoteServer::sendToAuthorized(const QJsonObject& json)
+{
+    const QString message = QJsonDocument(json).toJson(QJsonDocument::Compact);
+
+    // A copy, because writing to a dead client can remove it from the list
+    const QList<QWebSocket*> clients = m_webSocketClients;
+    for (QWebSocket* client : clients) {
+        if (m_webSocketClients.contains(client) && isAuthorized(client)) {
+            client->sendTextMessage(message);
+        }
+    }
+}
+
+void RemoteServer::pingClients()
+{
+    // A phone that left the Wi-Fi never says so, and its place would stay taken
+    const QList<QWebSocket*> clients = m_webSocketClients;
+    for (QWebSocket* client : clients) {
+        if (m_unansweredPings.contains(client)) {
+            qDebug() << "RemoteServer: Client doesn't answer, disconnecting it";
+            client->abort();
+        } else {
+            m_unansweredPings.insert(client);
+            client->ping();
+        }
+    }
+}
+
 void RemoteServer::broadcastSlideUpdate(int currentIndex, int totalSlides,
                                         const QString& currentText, const QString& nextText)
 {
@@ -274,15 +314,7 @@ void RemoteServer::broadcastSlideUpdate(int currentIndex, int totalSlides,
     json["totalSlides"] = totalSlides;
     json["currentText"] = currentText;
     json["nextText"] = nextText;
-
-    QString message = QJsonDocument(json).toJson(QJsonDocument::Compact);
-
-    // Slide content only goes to clients that have passed PIN auth
-    for (QWebSocket* client : m_webSocketClients) {
-        if (isAuthorized(client)) {
-            client->sendTextMessage(message);
-        }
-    }
+    sendToAuthorized(json);
 }
 
 void RemoteServer::broadcastStatus(bool outputConnected, bool confidenceConnected)
@@ -294,14 +326,7 @@ void RemoteServer::broadcastStatus(bool outputConnected, bool confidenceConnecte
     json["type"] = "status";
     json["outputConnected"] = outputConnected;
     json["confidenceConnected"] = confidenceConnected;
-
-    QString message = QJsonDocument(json).toJson(QJsonDocument::Compact);
-
-    for (QWebSocket* client : m_webSocketClients) {
-        if (isAuthorized(client)) {
-            client->sendTextMessage(message);
-        }
-    }
+    sendToAuthorized(json);
 }
 
 void RemoteServer::onHttpConnection()
@@ -320,6 +345,9 @@ void RemoteServer::onHttpConnection()
     m_httpClients.append(client);
     connect(client, &QTcpSocket::readyRead, this, &RemoteServer::onHttpReadyRead);
     connect(client, &QTcpSocket::disconnected, this, &RemoteServer::onHttpDisconnected);
+
+    // Browsers open spare connections, which would use up the limit
+    QTimer::singleShot(m_httpTimeoutMs, client, &QTcpSocket::abort);
 }
 
 void RemoteServer::onHttpReadyRead()
@@ -437,13 +465,14 @@ void RemoteServer::onWebSocketConnection()
     }
 
     // Reject cross-site WebSocket connections: browsers send the page's
-    // origin, which must be our own HTTP server (same port). Non-browser
-    // clients send no origin and are allowed.
+    // origin, which must be our own HTTP server (same address as this
+    // connection, and our port). Non-browser clients send no origin and are
+    // allowed.
     const QString origin = client->origin();
     if (!origin.isEmpty()) {
         const QUrl originUrl(origin);
         const int originPort = originUrl.port(80);
-        if (originPort != m_port) {
+        if (originPort != m_port || originUrl.host() != client->requestUrl().host()) {
             qWarning() << "RemoteServer: Rejecting WebSocket connection with foreign origin"
                        << origin << "from" << client->peerAddress().toString();
             client->close();
@@ -452,7 +481,18 @@ void RemoteServer::onWebSocketConnection()
         }
     }
 
+    // Longer messages end the connection, instead of filling the memory
+    client->setMaxAllowedIncomingFrameSize(MAX_WS_MESSAGE_SIZE);
+    client->setMaxAllowedIncomingMessageSize(MAX_WS_MESSAGE_SIZE);
+
     m_webSocketClients.append(client);
+    // Cut the connection at the first error. Otherwise Qt takes whatever follows
+    // for more and more errors, which would freeze the whole program.
+    connect(client, &QWebSocket::aboutToClose, this, [client] {
+        if (client->closeCode() != QWebSocketProtocol::CloseCodeNormal)
+            client->abort();
+    }, Qt::SingleShotConnection);
+    connect(client, &QWebSocket::pong, this, [this, client] { m_unansweredPings.remove(client); });
     connect(client, &QWebSocket::textMessageReceived,
             this, &RemoteServer::onWebSocketTextMessage);
     connect(client, &QWebSocket::disconnected,
@@ -529,10 +569,10 @@ void RemoteServer::onWebSocketTextMessage(const QString& message)
             // Wrong PIN
             attempts.failures++;
             if (attempts.failures >= MAX_PIN_FAILURES) {
-                attempts.lockedUntil = now.addSecs(PIN_LOCKOUT_SECONDS);
+                attempts.lockedUntil = now.addMSecs(m_pinLockoutMs);
                 attempts.failures = 0;
                 qWarning() << "RemoteServer: Peer" << peer << "locked out for"
-                           << PIN_LOCKOUT_SECONDS << "seconds after repeated PIN failures";
+                           << m_pinLockoutMs / 1000 << "seconds after repeated PIN failures";
             }
             response["success"] = false;
             response["pinRequired"] = true;
@@ -585,6 +625,7 @@ void RemoteServer::onWebSocketDisconnected()
         qDebug() << "RemoteServer: Client disconnected";
         m_webSocketClients.removeAll(client);
         m_authenticatedClients.removeAll(client);
+        m_unansweredPings.remove(client);
         client->deleteLater();
         emit clientDisconnected();
     }
@@ -592,6 +633,12 @@ void RemoteServer::onWebSocketDisconnected()
 
 QByteArray RemoteServer::getIndexHtml()
 {
+    // A translation may contain characters with a meaning in HTML, and a '%'
+    // would be taken for the next placeholder
+    const auto tr = [](const char* text) {
+        return RemoteServer::tr(text).toHtmlEscaped().replace('%', "&#37;");
+    };
+
     // Build HTML with translated strings
     QString html = QString(R"HTML(<!DOCTYPE html>
 <html lang="en">
@@ -1013,17 +1060,20 @@ QByteArray RemoteServer::getAppJs()
     // Get WebSocket port (HTTP port + 1)
     QString wsPort = QString::number(m_port + 1);
 
+    // As JSON, so that quotes in a translation can't break the script
+    const QJsonObject i18n{
+        {"connected", tr("Connected")},
+        {"disconnected", tr("Disconnected")},
+        {"noSlide", tr("(No slide)")},
+        {"endOfPresentation", tr("(End of presentation)")},
+        {"incorrectPin", tr("Incorrect PIN")},
+        {"lockedOut", tr("Too many attempts. Try again in a minute.")},
+        {"off", tr("Off")}};
+
     // Build JavaScript with translated strings
     QString js = QString(R"JS(
 // Translated strings injected from server
-const i18n = {
-    connected: '%1',
-    disconnected: '%2',
-    noSlide: '%3',
-    endOfPresentation: '%4',
-    incorrectPin: '%5',
-    off: '%6'
-};
+const i18n = %1;
 
 let ws = null;
 let reconnectTimer = null;
@@ -1070,7 +1120,7 @@ function logIn(pin) {
 }
 
 function connect() {
-    const wsUrl = 'ws://' + location.hostname + ':%7';
+    const wsUrl = 'ws://' + location.hostname + ':%2';
     ws = new WebSocket(wsUrl);
 
     ws.onopen = function() {
@@ -1084,7 +1134,10 @@ function connect() {
         authenticated = false;
         // Reconnect after 2 seconds
         if (!reconnectTimer) {
-            reconnectTimer = setTimeout(connect, 2000);
+            reconnectTimer = setTimeout(function() {
+                reconnectTimer = null;   // the next failure needs a new one
+                connect();
+            }, 2000);
         }
     };
 
@@ -1110,10 +1163,6 @@ function handleMessage(data) {
             authenticated = true;
             document.getElementById('status').className = 'status connected';
             document.getElementById('status').textContent = i18n.connected;
-            if (reconnectTimer) {
-                clearTimeout(reconnectTimer);
-                reconnectTimer = null;
-            }
         }
         return;
     }
@@ -1126,17 +1175,14 @@ function handleMessage(data) {
             authenticated = true;
             document.getElementById('status').className = 'status connected';
             document.getElementById('status').textContent = i18n.connected;
-            if (reconnectTimer) {
-                clearTimeout(reconnectTimer);
-                reconnectTimer = null;
-            }
         } else {
             // A remembered PIN fails once it was changed in Clarity: ask for
             // the new one. During a lockout it may still be the right one.
             if (!data.lockedOut) rememberPin(null);
             showPinDialog();
             document.getElementById('pinError').style.display = 'block';
-            document.getElementById('pinError').textContent = data.error || i18n.incorrectPin;
+            document.getElementById('pinError').textContent =
+                data.lockedOut ? i18n.lockedOut : i18n.incorrectPin;
             document.getElementById('pinInput').value = '';
             document.getElementById('pinInput').focus();
         }
@@ -1218,13 +1264,7 @@ document.addEventListener('click', function(e) {
 // Start connection
 connect();
 )JS")
-        .arg(tr("Connected"))                // %1
-        .arg(tr("Disconnected"))             // %2
-        .arg(tr("(No slide)"))               // %3
-        .arg(tr("(End of presentation)"))    // %4
-        .arg(tr("Incorrect PIN"))            // %5
-        .arg(tr("Off"))                      // %6
-        .arg(wsPort);                        // %7
+        .arg(QString::fromUtf8(QJsonDocument(i18n).toJson(QJsonDocument::Compact)), wsPort);
 
     return js.toUtf8();
 }

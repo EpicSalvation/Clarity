@@ -3,6 +3,7 @@
 
 #include "EsvScriptureItem.h"
 #include "SettingsManager.h"
+#include "VerseReferences.h"
 #include <QJsonArray>
 
 namespace Clarity {
@@ -48,7 +49,7 @@ QString EsvScriptureItem::displaySubtitle() const
     return QStringLiteral("ESV");
 }
 
-QList<Slide> EsvScriptureItem::generateSlides() const
+QList<Slide> EsvScriptureItem::generateSlides(bool oldReferences) const
 {
     QList<Slide> slides;
 
@@ -114,8 +115,14 @@ QList<Slide> EsvScriptureItem::generateSlides() const
     }
 
     if (m_oneVersePerSlide) {
+        QList<int> numbers;
+        for (const EsvVerse& verse : m_verses)
+            numbers << verse.number;
+        const QStringList references = verseReferences(m_reference, numbers);
+
         // Each verse gets its own slide
-        for (const EsvVerse& verse : m_verses) {
+        for (int i = 0; i < m_verses.count(); ++i) {
+            const EsvVerse& verse = m_verses[i];
             QString bodyText;
             if (m_includeVerseNumbers) {
                 bodyText = QStringLiteral("%1 %2").arg(verse.number).arg(verse.text);
@@ -124,7 +131,9 @@ QList<Slide> EsvScriptureItem::generateSlides() const
             }
 
             if (m_includeVerseReferences) {
-                QString refText = QStringLiteral("%1:%2 (ESV)").arg(m_reference, QString::number(verse.number));
+                const QString reference = oldReferences
+                    ? QStringLiteral("%1:%2").arg(m_reference).arg(verse.number) : references[i];
+                QString refText = QStringLiteral("%1 (ESV)").arg(reference);
                 slides.append(createScriptureSlide(refText, bodyText));
             } else {
                 slides.append(createSlide(bodyText));
@@ -221,7 +230,7 @@ void EsvScriptureItem::purgeCache()
 {
     m_verses.clear();
     m_isPurged = true;
-    invalidateSlideCache();
+    discardTextEdits();   // they contain the text, too
     emit itemChanged();
     qDebug() << "EsvScriptureItem: Purged cached content for" << m_reference;
 }
@@ -281,6 +290,10 @@ EsvScriptureItem* EsvScriptureItem::fromJson(const QJsonObject& json, SettingsMa
             item->m_verses.append(verse);
         }
     }
+
+    // Edits are found by the text they were made on
+    if (item->m_includeVerseReferences)
+        item->moveEdits(item->generateSlides(true), item->generateSlides(false));
 
     return item;
 }

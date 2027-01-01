@@ -12,15 +12,12 @@
 
 namespace Clarity {
 
-const QString EsvApiClient::API_BASE_URL = QStringLiteral("https://api.esv.org/v3/passage/text/");
-
 EsvApiClient::EsvApiClient(QObject* parent)
     : QObject(parent)
     , m_networkManager(new QNetworkAccessManager(this))
+    , m_baseUrl(QStringLiteral("https://api.esv.org/v3/passage/text/"))
     , m_cachedVerseCount(0)
 {
-    connect(m_networkManager, &QNetworkAccessManager::finished,
-            this, &EsvApiClient::onNetworkReply);
 }
 
 void EsvApiClient::setApiKey(const QString& key)
@@ -41,7 +38,7 @@ void EsvApiClient::fetchPassage(const QString& reference)
     }
 
     // Build the request URL with query parameters
-    QUrl url(API_BASE_URL);
+    QUrl url(m_baseUrl);
     QUrlQuery query;
     query.addQueryItem("q", reference.trimmed());
     query.addQueryItem("include-passage-references", "false");
@@ -61,32 +58,21 @@ void EsvApiClient::fetchPassage(const QString& reference)
     request.setRawHeader("Authorization", QStringLiteral("Token %1").arg(m_apiKey).toUtf8());
 
     qDebug() << "EsvApiClient: Fetching passage:" << reference;
-    m_networkManager->get(request);
+    request.setTransferTimeout(m_timeoutMs);
+    cancel();
+    QNetworkReply* reply = m_networkManager->get(request);
+    m_reply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] { onNetworkReply(reply); });
 }
 
-void EsvApiClient::addCachedVerses(int count)
+void EsvApiClient::cancel()
 {
-    if (count > 0) {
-        m_cachedVerseCount += count;
-        emit cachedVerseCountChanged(m_cachedVerseCount);
-        qDebug() << "EsvApiClient: Cached verse count now:" << m_cachedVerseCount;
-    }
-}
-
-void EsvApiClient::removeCachedVerses(int count)
-{
-    if (count > 0) {
-        m_cachedVerseCount = qMax(0, m_cachedVerseCount - count);
-        emit cachedVerseCountChanged(m_cachedVerseCount);
-        qDebug() << "EsvApiClient: Cached verse count now:" << m_cachedVerseCount;
-    }
-}
-
-void EsvApiClient::resetCachedVerseCount()
-{
-    m_cachedVerseCount = 0;
-    emit cachedVerseCountChanged(0);
-    qDebug() << "EsvApiClient: Cached verse count reset to 0";
+    if (!m_reply)
+        return;
+    m_reply->disconnect(this);
+    m_reply->abort();
+    m_reply->deleteLater();
+    m_reply = nullptr;
 }
 
 bool EsvApiClient::wouldExceedCacheLimit(int additionalVerses) const
@@ -97,6 +83,7 @@ bool EsvApiClient::wouldExceedCacheLimit(int additionalVerses) const
 void EsvApiClient::onNetworkReply(QNetworkReply* reply)
 {
     reply->deleteLater();
+    m_reply = nullptr;
 
     if (reply->error() != QNetworkReply::NoError) {
         QString errorMsg;
@@ -106,8 +93,7 @@ void EsvApiClient::onNetworkReply(QNetworkReply* reply)
             errorMsg = tr("ESV API authentication failed. Please check your API key in Settings > Bible.");
         } else if (statusCode == 429) {
             errorMsg = tr("ESV API rate limit exceeded. Please wait before making more requests.");
-        } else if (reply->error() == QNetworkReply::HostNotFoundError ||
-                   reply->error() == QNetworkReply::ConnectionRefusedError) {
+        } else if (statusCode == 0) {   // no answer at all
             errorMsg = tr("Could not connect to the ESV API. Please check your internet connection.");
         } else {
             errorMsg = tr("ESV API error: %1 (HTTP %2)").arg(reply->errorString()).arg(statusCode);
@@ -118,8 +104,15 @@ void EsvApiClient::onNetworkReply(QNetworkReply* reply)
         return;
     }
 
-    QByteArray data = reply->readAll();
-    EsvPassage passage = parseResponse(data);
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll(), &parseError);
+    if (!doc.isObject()) {
+        qWarning() << "EsvApiClient: JSON parse error:" << parseError.errorString();
+        emit fetchError(tr("The ESV API sent an unexpected answer. If this network asks you to sign in, "
+                           "open a web browser and do that first."));
+        return;
+    }
+    EsvPassage passage = parseResponse(doc.object());
 
     if (passage.isValid()) {
         qDebug() << "EsvApiClient: Fetched" << passage.verseCount << "verses for" << passage.canonical;
@@ -129,19 +122,10 @@ void EsvApiClient::onNetworkReply(QNetworkReply* reply)
     }
 }
 
-EsvPassage EsvApiClient::parseResponse(const QByteArray& data) const
+EsvPassage EsvApiClient::parseResponse(const QJsonObject& root) const
 {
     EsvPassage passage;
 
-    QJsonParseError parseError;
-    QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
-
-    if (parseError.error != QJsonParseError::NoError) {
-        qWarning() << "EsvApiClient: JSON parse error:" << parseError.errorString();
-        return passage;
-    }
-
-    QJsonObject root = doc.object();
     passage.canonical = root["canonical"].toString();
 
     // Extract the passage text from the "passages" array
@@ -180,44 +164,22 @@ QList<EsvVerse> EsvApiClient::parseVerses(const QString& passageText) const
     // The ESV API with include-verse-numbers=true produces text like:
     // "[16] For God so loved the world... [17] For God did not send..."
     // We split on the [N] markers to extract individual verses.
-    static const QRegularExpression versePattern(R"(\[(\d+)\]\s*)");
+    // In case it numbers the first verse of a chapter "[6:1]", allow that too.
+    static const QRegularExpression versePattern(R"(\[(?:\d+:)?(\d+)\]\s*)");
 
+    QList<QRegularExpressionMatch> markers;
     QRegularExpressionMatchIterator it = versePattern.globalMatch(passageText);
-
-    struct VerseMatch {
-        int number;
-        int textStart;
-    };
-
-    QList<VerseMatch> matches;
-    while (it.hasNext()) {
-        QRegularExpressionMatch match = it.next();
-        VerseMatch vm;
-        vm.number = match.captured(1).toInt();
-        vm.textStart = match.capturedEnd();
-        matches.append(vm);
-    }
+    while (it.hasNext())
+        markers.append(it.next());
 
     // Extract text between consecutive markers
-    for (int i = 0; i < matches.count(); ++i) {
+    for (int i = 0; i < markers.count(); ++i) {
         EsvVerse verse;
-        verse.number = matches[i].number;
+        verse.number = markers[i].captured(1).toInt();
 
-        int start = matches[i].textStart;
-        int end = (i + 1 < matches.count())
-            ? passageText.lastIndexOf(QRegularExpression(R"(\[)"), matches[i + 1].textStart)
-            : passageText.length();
-
-        // Find the position of the next [N] marker, not just any [
-        if (i + 1 < matches.count()) {
-            // Search backward from the next match to find the opening bracket
-            QString nextMarker = QStringLiteral("[%1]").arg(matches[i + 1].number);
-            int markerPos = passageText.indexOf(nextMarker, start);
-            if (markerPos >= 0) {
-                end = markerPos;
-            }
-        }
-
+        const qsizetype start = markers[i].capturedEnd();
+        const qsizetype end = i + 1 < markers.count() ? markers[i + 1].capturedStart()
+                                                      : passageText.length();
         verse.text = passageText.mid(start, end - start).trimmed();
 
         // Remove trailing "(ESV)" copyright marker if present on last verse

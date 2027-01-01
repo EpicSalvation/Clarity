@@ -10,6 +10,7 @@
 #include <QClipboard>
 #include <QApplication>
 #include <QMessageBox>
+#include <QSaveFile>
 #include <QDebug>
 
 namespace Clarity {
@@ -126,10 +127,10 @@ void CCLIReportDialog::onDateRangePresetChanged(int index)
         from = QDate(today.year(), 1, 1);
         to = today;
     } else if (preset == "30days") {
-        from = today.addDays(-30);
+        from = today.addDays(-29);   // today is one of them
         to = today;
     } else if (preset == "90days") {
-        from = today.addDays(-90);
+        from = today.addDays(-89);
         to = today;
     } else {
         // Custom - don't change dates
@@ -287,6 +288,23 @@ QString CCLIReportDialog::generateTextContent() const
     return lines.join("\n");
 }
 
+void CCLIReportDialog::exportTo(const QString& filePath, const QByteArray& content)
+{
+    // Replaces an earlier report only once the new one is complete, so a full
+    // disk or a removed USB stick can't leave half of it
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)
+        || file.write(content) != content.size() || !file.commit()) {
+        qWarning() << "Could not export the CCLI report:" << file.errorString();
+        QMessageBox::warning(this, "Export Failed",
+            QString("The report could not be saved:\n%1").arg(file.errorString()));
+        return;
+    }
+
+    QMessageBox::information(this, "Export Complete",
+        QString("Report exported to:\n%1").arg(filePath));
+}
+
 void CCLIReportDialog::onExportCsv()
 {
     QString filePath = QFileDialog::getSaveFileName(
@@ -300,19 +318,9 @@ void CCLIReportDialog::onExportCsv()
         return;
     }
 
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "Export Failed",
-            QString("Could not create file:\n%1").arg(file.errorString()));
-        return;
-    }
-
-    QTextStream stream(&file);
-    stream << generateCsvContent();
-    file.close();
-
-    QMessageBox::information(this, "Export Complete",
-        QString("Report exported to:\n%1").arg(filePath));
+    // The mark at the start tells Excel that it is UTF-8. Without it, accents
+    // are garbled.
+    exportTo(filePath, "\xEF\xBB\xBF" + generateCsvContent().toUtf8());
 }
 
 void CCLIReportDialog::onExportText()
@@ -328,19 +336,7 @@ void CCLIReportDialog::onExportText()
         return;
     }
 
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "Export Failed",
-            QString("Could not create file:\n%1").arg(file.errorString()));
-        return;
-    }
-
-    QTextStream stream(&file);
-    stream << generateTextContent();
-    file.close();
-
-    QMessageBox::information(this, "Export Complete",
-        QString("Report exported to:\n%1").arg(filePath));
+    exportTo(filePath, generateTextContent().toUtf8());
 }
 
 void CCLIReportDialog::onCopyToClipboard()

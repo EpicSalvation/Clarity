@@ -4,6 +4,387 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Tests Run on GitHub
+
+### Summary
+Every pull request and every change of `main` is now built and tested on Windows by GitHub. Before, a change was only tested if somebody did it on their own computer.
+
+### Work Completed
+- New workflow `windows-tests.yml`, with the same Qt and compiler versions as in development. Qt is kept in the cache of GitHub after the first run.
+- CTest shows why a test failed on Windows. Qt had sent that to the debugger, so only "Failed" was visible.
+
+### Technical Decisions
+- The steps run in PowerShell. Git's bash puts its own MinGW folder first in PATH, and some test programs did not start with the C++ library in it.
+- Tests that share storage still run one after the other (`RUN_SERIAL`).
+- The Mac build stays switched off.
+
+### Testing
+- All 25 test programs pass on GitHub. A run takes about 11 minutes.
+
+### Next Steps
+- Let a single slide of a timed group wait for the operator.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Open Questions of the Test Sets
+
+### Summary
+Five small problems found while writing the tests, which needed a decision first: text lost by pressing Escape, two warnings that didn't say enough, passages missing from API.Bible, and the export of the CCLI report.
+
+### Work Completed
+- **Song and slide editors:** Cancel, Escape and the close button ask before discarding changes. Without changes they close at once, as before.
+- **Deleting a theme** that is chosen for all scripture in the settings: the question says so, and which theme scripture will use instead.
+- **Deleting a video:** the question says if the open presentation uses it.
+- **API.Bible:** of "John 3:16; Romans 5:8", only the first passage was inserted. All are now, each slide with its own reference.
+- **CCLI report:** Excel showed accents wrong in the CSV file. "Last 30 days" and "Last 90 days" covered a day too many. A report that couldn't be written completely was announced as exported; an earlier file is kept in that case.
+
+### Technical Decisions
+- The limit of 500 ESV verses keeps counting the open presentation only, not other saved files.
+- `MediaLibrary::setUsageCheck()` asks the control window about a video, so the dialogs in between don't have to know the presentation.
+- The default button of the theme question is No now, as for media.
+
+### Testing
+- New tests in `SettingsDialogTest`, `MediaThemeTest`, `OnlineBibleTest` and `CcliReportTest`. They failed before the changes. A full disk during the CCLI export is not tested.
+- Full suite on Windows.
+
+### Issues/Blockers
+- A video that is only chosen in the slide editor, but not saved with OK yet, isn't counted as used.
+- New texts are not translated yet.
+- API.Bible with several passages was only tested with made-up replies.
+
+### Next Steps
+- Pull request.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Settings and Dialog Tests
+
+### Summary
+Tests of the saved settings, the settings dialog, the song and slide editors, the song library and "Clone format". This was the last set on the list of missing tests. The worst bug destroyed lyrics: moving a section in the song editor wrote its text over the section it changed places with.
+
+### Work Completed
+**Songs**
+- **Moving a section** up or down replaced the lyrics of its neighbor with its own.
+- **A missing title** was only noticed after the editor had closed, and the lyrics were gone. The editor stays open now. When editing a song, the title could be removed.
+- Opening a song changed section types the editor didn't know, such as interludes from SongSelect files.
+- After editing a song it was no longer selected, so it couldn't be inserted right away.
+- After removing a section, the first one was selected instead of the next. New verses could get a number that was taken.
+
+**Settings**
+- **OK changed what the user hadn't touched:** a font or Bible translation missing on this computer, a transition time that isn't in the list, and, without a Bible database, "Remember last used translation".
+- **Cancel** left the new appearance (light or dark) in place.
+- **CCLI info, copyright slide, red letters and their color, cascading backgrounds** reached the open presentation only with some later change or a restart. They apply at once now.
+- The output preview always showed red letters in the standard color.
+- **Damaged settings** were used as they were: a font size of 0, black text, or screen 0, which is usually the operator's. They are replaced by the default now, also in the confidence monitor.
+- API keys and the CCLI number are saved without spaces around them, which copying often adds.
+
+**Slides**
+- **Opening a slide and pressing OK** changed transition times, effects outside the offered range, and the position of radial gradients.
+- The overlay of title and scripture slides was always shown as off.
+- A font that isn't in the list was shown as Arial, so Arial couldn't be chosen.
+- **Clone format** lost the picture or video, shadow, overlay, box and band on songs and scripture. Slides that inherit their background got one that had never been visible. Title slides in groups kept their text style.
+
+### Technical Decisions
+- The getters of `SettingsManager` check values, not only the setters. `ConfidenceDisplay` uses them instead of its own copy.
+- `Presentation::applySettings()` builds the slides anew without marking the presentation as changed.
+- The position of scripture references now applies to existing slides, and the help text says so. It promised the opposite, but existing slides did change as soon as they were built anew.
+- Clone format copies what is seen, including an inherited background.
+
+### Testing
+- New `SettingsDialogTest`. It drives the real dialogs. The tests of the bugs failed before the fixes, or with the fix taken out again.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Cancel or Escape in the song and slide editors discards everything typed without asking.
+- New texts are not translated yet.
+
+### Next Steps
+- Go through the open questions of all test sets, then the pull request.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Dragging Tests
+
+### Summary
+Tests of dragging slides, song sections, playlist items, pictures and song files. Moving to the right place worked in both directions. What went wrong was around it: undo steps that did nothing, slides that changed their look, and places where nothing could be dropped.
+
+### Work Completed
+- **Undo:** a slide or item let go where it was, or where it can't go, added an undo step that did nothing and made redo impossible. So did a picture that couldn't be read.
+- **Copyright slide:** with one shown, nothing could be dragged to the end of the last item.
+- **Between two rows** of the grid, a slide landed at the very start. The nearer row counts now.
+- **Scripture:** a verse dragged to the front took the background of the item before, because only the first verse had its own. A theme chosen for scripture in the settings was lost for the whole passage.
+- **Pictures and videos onto slides:** no effect on single slides and groups that take the background of the slide before. On songs, scripture and, with the right mouse button, single slides, they reset the text shadow and the overlay.
+- **Song files:** the program they were dragged from, usually the Explorer, was frozen while Clarity showed its import dialogs. They open after the drop now.
+- The title slide of a song no longer looks as if it could be moved, and the insertion line only appears where a drop is possible.
+
+### Technical Decisions
+- `PresentationModel::slideDrop()` decides for both `canDropMimeData()` and `dropMimeData()`, which disagreed before. It counts the gaps within the item instead of looking at the slides around the target.
+- `aboutToMutate()` is emitted only when it is certain that something changes.
+
+### Testing
+- New `DragTest`. Grid drops go through the real widget events. Playlist drops are tested at the model, because Qt only accepts them from a real drag, which can't be simulated. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Not tried with a real mouse.
+- The grid doesn't scroll while dragging, so a slide can't be dragged to a place that isn't visible.
+- "Clone format" to a whole song doesn't copy the shadow and overlay. Seen in the code, not tested yet.
+
+### Next Steps
+- Tests of settings and dialogs.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Media and Theme Tests
+
+### Summary
+Tests of the media library, the theme list, the theme editor and applying themes. They found a picture being swapped for a similar one, themes losing settings when edited, and themes that had no effect or undid later edits.
+
+### Work Completed
+**Media**
+- **Wrong picture:** a file counted as already in the library if its size and first 64 KB matched another one. Uncompressed pictures with the same color along one edge do, so the other picture was used. The whole files are compared now.
+- **Library on a new computer:** the index has absolute paths. After copying the library or renaming the user's folder it was empty, and the next import made that final. Files are now also looked for in the library's own folder.
+- **Deleting:** copies of write-protected files couldn't be deleted, nor entries whose file was already gone.
+- **Deleting a video** promised not to affect slides that use it. Slides contain their pictures, but only the path of a video, so the question now says that they lose their background.
+- A video added as an image by mistake couldn't be added as a video anymore.
+- Another video of the same name as a deleted one kept the old thumbnail until a restart.
+
+**Themes**
+- **Editing or duplicating a theme** reset its text shadow, replaced a font that isn't installed, and dropped the gradient if a solid color was in use.
+- **A name that is taken** closed the editor, and everything entered was gone. The editor stays open now.
+- **Themes of the same name:** if an update adds a built-in theme with the name of a custom one, the custom one was out of reach. It gets a number when loaded.
+- **Renaming the theme chosen for scripture** in the settings made scripture use the first theme in the list. The setting follows now.
+- **Editing that theme** reached the screen only with some later, unrelated change.
+- **No effect:** applying a theme to a slide or group that takes its background from the slide before it left that background in place.
+- **Undone edits:** after applying a theme to a single slide with "Apply Theme to Group", later edits of its look had no effect.
+- Unreadable colors in `themes.json` became black, and font sizes of 0 were used. Both are replaced now, as in slides.
+
+### Technical Decisions
+- `MediaLibrary::fingerprint()` is unchanged, because saved presentations contain it. Only adding to the library compares whole files. It does so only for files of the same size.
+- `CustomSlideItem::setSlide()` drops the item's style, because the slide it receives already contains it.
+
+### Testing
+- New `MediaThemeTest` with the real dialogs. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Deleting a video doesn't check whether the open presentation uses it; it only warns.
+- Deleting the theme chosen for scripture still switches scripture to the first theme in the list, without a warning.
+- A saved presentation finds a moved video by size and first 64 KB only.
+
+### Next Steps
+- Tests of dragging.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Phone Remote Tests
+
+### Summary
+Tests of the phone remote's server, web page and QR code. The PIN lockout and the QR code work. But anyone on the Wi-Fi could freeze Clarity, and phones gave up reconnecting after one try. These and some smaller bugs are fixed.
+
+### Work Completed
+- **Freezing the program:** after data that isn't valid WebSocket, Qt takes each following bit for another error and starts a timer for it. 200 KB of garbage blocked the control window for 7 seconds, and a megabyte for much longer. No PIN was needed. The connection is now cut at the first error, and messages over 4 KB count as one.
+- **Reconnecting:** the page tried only once. If the Wi-Fi wasn't back within two seconds, it stayed disconnected until reloaded. Now it keeps trying.
+- **Scripture on the phone:** slides with the reference in a zone of its own were shown as "(No slide)".
+- **Places that stayed taken:** phones that left the Wi-Fi counted towards the limit of 16. They are pinged every 20 seconds now. Idle browser connections counted towards the limit of 32, and are closed after 10 seconds.
+- **Port in use:** the remote was missing without an explanation. The status bar says so now. Port 65535 can't be chosen anymore, because the next one is needed, too.
+- **Other websites** on the same port number could connect from a browser. The address has to match now as well.
+- **Translations** with an apostrophe would have broken the page's script. None does so far. "Incorrect PIN" and the lockout message are in the language of the page now.
+
+### Technical Decisions
+- **`RemoteServerTest`** needs only the core library, so it builds quickly and may run alongside other tests. The page's script runs in Qt's JavaScript engine with a stubbed browser.
+- **The QR code** is read by a decoder in the test, written from the specification. It was also checked once with an independent reader (ZXing), up to the largest size.
+
+### Testing
+- New `RemoteServerTest`, and additions to `RemoteSecurityTest`. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Not tried with a real phone.
+- The new texts aren't translated yet.
+- 16 connections from one device still block the remote for others.
+
+### Next Steps
+- Tests of media and themes.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - ESV and API.Bible Tests
+
+### Summary
+Tests of scripture from the two online services, with a local web server in their place. They found wrong references on slides, missing copyright notices, damaged red letters and a count of ESV verses that never went down. All are fixed.
+
+### Work Completed
+- **Reference of each verse:** slides with one verse said "John 3:16-17:16". Now they say "John 3:16", also across chapters, for several passages and for books with one chapter. Keyword search results name their own verse. New `verseReferences()`.
+- **API.bible copyright:** the notice sent with the passage was replaced by the one from the list of Bibles, and the list contains none unless asked for. So the copyright slide lacked it. Both are fixed.
+- **API.bible text:** section headings and footnotes ended up in the verse before them, and symbols such as `&#8217;` were shown as code. Red letters ended early after "Lord" in small capitals, could carry over between verses, and lost their line breaks.
+- **Wrong translation named:** choosing another Bible while waiting for the answer labelled the text with that one.
+- **Errors:** there was no time limit, so "Fetching..." could stay forever (now 20 seconds without data). The sign-in page of a guest network was reported as a wrong reference.
+- **Late answers** of an earlier search, or of a dialog already closed, no longer replace the current one.
+- **A deleted API key** was used until the next start.
+- **ESV verse count:** it grew with every insertion, across restarts, and only purging reset it, which needs ESV text in the open presentation. Now it is the number of verses in the open presentation.
+- **Purging** left edited verses in the file. Its question said it can't be undone, but it can.
+
+### Technical Decisions
+- **Edits in existing files** are found by a hash of the slide's text, which includes the reference. `moveEdits()` updates the hashes on opening, so edited verses aren't lost.
+- **API.bible HTML** is read tag by tag instead of with replacements. Plain text and red letters come from the same pass, so they can't differ.
+- **The ESV limit** is still only a warning.
+
+### Testing
+- New `OnlineBibleTest`. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Not tried with the real services, which need keys. The ESV documentation doesn't show how verses are numbered after a chapter break, so both likely forms are accepted.
+- ESV verses in other saved files aren't counted, and neither are those in passages turned into slide groups.
+- Of a search for several passages, API.bible's first one is used.
+- Presentations saved before this still lack the API.bible copyright notice. Insert the passage again to add it.
+
+### Next Steps
+- Tests of the phone remote.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Setting Group-Level Auto-Advance
+
+### Summary
+The time after which every slide of a song, passage or slide group advances can now be set. The countdown and the file format supported it since February, but the user interface was missing.
+
+### Work Completed
+- **"Set Auto-Advance for Group..."** in the Slide menu and in the context menu of slides, with undo. It takes effect at once if the group is live. "Set Auto-Advance..." is in the Slide menu now, too.
+- **Slides of such a group:** the prompt and the slide editor said that 0 means "disabled". They name the time of the group now.
+- **Slide group library** stores the time, also with "Update in Library" and automatic sync.
+- **Reordering the slides of a scripture passage** turns it into a slide group, which lost the time.
+
+### Technical Decisions
+- **Slides with a time of their own keep it.** 0 still means "use the group's time", as in existing files.
+
+### Testing
+- Added to `AutoAdvanceTest`, written before the feature.
+- Full suite on Windows.
+
+### Issues/Blockers
+- A single slide of a timed group can't be set to wait for the operator.
+- The new texts aren't translated yet.
+
+### Next Steps
+- Tests of the ESV and API.Bible replies.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Auto-Advance Tests
+
+### Summary
+Tests of the countdown and of when slides advance by themselves. Three bugs turned up, and all are fixed.
+
+### Work Completed
+- **NDI without an output window:** slides never advanced for a stream alone, and hiding the output stopped the countdown for the stream. Now it runs as long as an output or a stream shows the slide.
+- **Confidence monitor:** if it connected during a pause, it didn't show the countdown at all. After a crash of the control app, it kept showing the old one.
+- **Resuming:** "(paused)" stayed next to the countdown for up to a second.
+
+### Technical Decisions
+- **`updateAutoAdvanceForAudience()`** is called whenever a display appears or goes away. A display that joins no longer starts a running countdown again, or ends a pause.
+
+### Testing
+- New `AutoAdvanceTest`, with the real control window. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- The README mentions group-level timers. They work and are saved, but nothing in the user interface sets them. (Added since, see above.)
+- Pausing starts the current second again, so each pause can add up to a second.
+
+### Next Steps
+- Tests of the ESV and API.Bible replies.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Tests of the Messages Between Processes
+
+### Summary
+Tests of how messages arrive when they are split, joined, damaged or very big, and of reconnecting. Five bugs turned up in the displays' side, and all are fixed.
+
+### Work Completed
+- **A display started before the control app never connected.** It only tried again after losing a connection, not if the first attempt failed.
+- **Big pictures:** pictures are sent at full size, two at a time to the confidence monitor. Above 64 MB (about 48 MB of pictures), the display dropped the connection, got the same slide again after reconnecting, and so on. The limit is 512 MB now.
+- **Several slides waiting:** the limit counted all of them together, so a display that was busy for a moment could lose the connection.
+- **Disconnecting on purpose** was undone two seconds later. Only the end of the program uses it so far.
+- **A slide message without a slide** put an empty blue slide on screen. It is ignored now, with a warning in the log.
+
+### Technical Decisions
+- **The control app's limit stays at 64 MB.** Displays only send it short messages.
+
+### Testing
+- New `IpcTest`, with a plain socket on one side to decide which bytes arrive when. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- The 512 MB limit itself isn't tested, as that would take over a gigabyte of memory.
+
+### Next Steps
+- Tests of auto-advance.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
+## 2026-12-31 - Slide Save and Load Tests
+
+### Summary
+Tests that a slide is the same after saving and opening it. Two bugs turned up, and both are fixed.
+
+### Work Completed
+- **Effects that are switched off** (shadow, overlay, text container, text band) lost their colors and sizes when a presentation was saved, and also with undo. They came back with the defaults when switched on again. Now they are always saved, as was already the case for the styles of songs and scripture.
+- **Damaged files:** something that isn't a color was drawn black, which could make text unreadable, and a font size of 0 was accepted. Both get the default now, with a warning in the log. An unreadable transition duration meant "instant" and now means "use the default".
+
+### Technical Decisions
+- **`colorFromJson()` and `fontSizeFromJson()`** read these values for slides, text zones and styles. A missing value is normal in older files and isn't logged.
+- **The displays get the settings of switched-off effects too.** They all check whether the effect is on.
+
+### Testing
+- New `SlideJsonTest`: every field of slides, text zones and styles, for each background type; old and damaged files; presentations and the slide group library. It names the fields that differ. The tests of both bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- `createdDate` in a `.cly` is the time of the last save, not of creation. Nothing reads it yet.
+- Settings of an unused background type (such as a gradient's colors after switching to a solid color) are still not saved.
+- Themes read their colors without these checks.
+
+### Next Steps
+- Tests of the messages between processes.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Bible Importer and CCLI Report Tests
 
 ### Summary

@@ -33,6 +33,9 @@ public:
      */
     void setSlide(const Slide& slide);
 
+    /// Color of the words of Jesus, as in the settings
+    void setRedLetterColor(const QString& color);
+
     /**
      * @brief Clear the preview (show black/empty)
      */
@@ -97,6 +100,7 @@ private:
     void updateCachedPreview();
 
     QString m_title;             ///< Display title
+    QString m_redLetterColor = "#cc0000";
     Slide m_currentSlide;        ///< Currently displayed slide
     bool m_hasSlide;             ///< Whether a slide is being displayed
     bool m_active;               ///< Whether the display process is connected

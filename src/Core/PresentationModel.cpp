@@ -185,54 +185,53 @@ QMimeData* PresentationModel::mimeData(const QModelIndexList& indexes) const
     return mimeData;
 }
 
+PresentationModel::SlideDrop PresentationModel::slideDrop(const QMimeData* data, int row,
+                                                         const QModelIndex& parent) const
+{
+    if (!m_presentation || !data->hasFormat("application/x-clarity-slide-index"))
+        return {};
+
+    QDataStream stream(data->data("application/x-clarity-slide-index"));
+    int sourceRow = -1;
+    stream >> sourceRow;
+    if (stream.status() != QDataStream::Ok || sourceRow < 0)
+        return {};
+    const SlidePosition source = m_presentation->positionForFlatIndex(sourceRow);
+    if (!source.isValid())
+        return {};   // for example the copyright slide
+
+    // Slides only move within their item. The gap after its last slide has the
+    // number of the next item's first slide, and still belongs to it.
+    PresentationItem* item = m_presentation->itemAt(source.itemIndex);
+    const int targetRow = row >= 0 ? row : parent.isValid() ? parent.row() : rowCount();
+    const int gap = targetRow - m_presentation->flatIndexForPosition(source.itemIndex, 0);
+    if (gap < 0 || gap > item->slideCount())
+        return {};
+
+    SlideDrop drop;
+    drop.itemIndex = source.itemIndex;
+    drop.from = source.slideInItem;
+    // Taking out the slide moves those after it up
+    drop.to = gap > drop.from ? gap - 1 : gap;
+
+    if (auto* song = qobject_cast<SongItem*>(item)) {
+        // Songs move by section
+        drop.from = song->sectionOrderIndexForSlide(drop.from);
+        if (drop.from < 0)
+            return {};   // the title slide
+        drop.to = qMax(0, song->sectionOrderIndexForSlide(drop.to));   // before the title: first
+    } else if (!qobject_cast<SlideGroupItem*>(item) && !qobject_cast<ScriptureItem*>(item)) {
+        return {};
+    }
+    return drop;
+}
+
 bool PresentationModel::canDropMimeData(const QMimeData* data, Qt::DropAction action,
                                          int row, int column, const QModelIndex& parent) const
 {
     Q_UNUSED(action);
     Q_UNUSED(column);
-
-    if (!data->hasFormat("application/x-clarity-slide-index") || !m_presentation) {
-        return false;
-    }
-
-    // Decode source row
-    QByteArray encodedData = data->data("application/x-clarity-slide-index");
-    QDataStream stream(&encodedData, QIODevice::ReadOnly);
-    int sourceRow = -1;
-    if (!stream.atEnd()) {
-        stream >> sourceRow;
-    }
-    if (sourceRow < 0) return false;
-
-    SlidePosition sourcePos = m_presentation->positionForFlatIndex(sourceRow);
-    if (!sourcePos.isValid()) return false;
-
-    // Only allow drop within the same item (SlideGroupItem, SongItem, or ScriptureItem)
-    int targetRow = (row >= 0) ? row : (parent.isValid() ? parent.row() : -1);
-    if (targetRow < 0) return false;
-
-    // Resolve which item the target belongs to.
-    // targetRow may point to the first slide of the NEXT item (or past the end)
-    // when the user wants to insert after the last slide of the current group.
-    int total = m_presentation->totalSlideCount();
-    int lookupRow = qMin(targetRow, total - 1);
-    SlidePosition targetPos = m_presentation->positionForFlatIndex(lookupRow);
-    if (!targetPos.isValid()) return false;
-
-    // If target lands in a different item, check if the previous row is in the
-    // source item — that means "insert at end of group"
-    if (sourcePos.itemIndex != targetPos.itemIndex && targetRow > 0) {
-        SlidePosition prevPos = m_presentation->positionForFlatIndex(targetRow - 1);
-        if (!prevPos.isValid() || prevPos.itemIndex != sourcePos.itemIndex) {
-            return false;
-        }
-    } else if (sourcePos.itemIndex != targetPos.itemIndex) {
-        return false;
-    }
-
-    PresentationItem* sourceItem = m_presentation->itemAt(sourcePos.itemIndex);
-    return qobject_cast<SlideGroupItem*>(sourceItem) || qobject_cast<SongItem*>(sourceItem)
-        || qobject_cast<ScriptureItem*>(sourceItem);
+    return slideDrop(data, row, parent).itemIndex >= 0;
 }
 
 bool PresentationModel::dropMimeData(const QMimeData* data, Qt::DropAction action,
@@ -241,79 +240,21 @@ bool PresentationModel::dropMimeData(const QMimeData* data, Qt::DropAction actio
     Q_UNUSED(column);
 
     if (action == Qt::IgnoreAction) return true;
-    if (!data->hasFormat("application/x-clarity-slide-index") || !m_presentation) return false;
 
+    const SlideDrop drop = slideDrop(data, row, parent);
+    if (drop.itemIndex < 0 || drop.from == drop.to)
+        return false;
+
+    // Only now: it adds an undo step, and makes redo impossible
     emit aboutToMutate(tr("Reorder Slides"));
 
-    // Decode source row
-    QByteArray encodedData = data->data("application/x-clarity-slide-index");
-    QDataStream stream(&encodedData, QIODevice::ReadOnly);
-    int sourceRow = -1;
-    if (!stream.atEnd()) {
-        stream >> sourceRow;
-    }
-    if (sourceRow < 0) return false;
+    PresentationItem* item = m_presentation->itemAt(drop.itemIndex);
+    const int firstRow = m_presentation->flatIndexForPosition(drop.itemIndex, 0);
 
-    // Determine target row
-    int targetRow;
-    if (row >= 0) {
-        targetRow = row;
-    } else if (parent.isValid()) {
-        targetRow = parent.row();
-    } else {
-        targetRow = m_presentation->totalSlideCount();
-    }
-
-    // Verify both are in the same SlideGroupItem
-    SlidePosition sourcePos = m_presentation->positionForFlatIndex(sourceRow);
-    if (!sourcePos.isValid()) return false;
-
-    // Clamp targetRow to valid range
-    int total = m_presentation->totalSlideCount();
-    if (targetRow > total) {
-        targetRow = total;
-    }
-
-    // Resolve which item the target belongs to.
-    // targetRow may point to the first slide of the NEXT item (or past the end)
-    // when the user wants to insert after the last slide of the current group.
-    int lookupRow = qMin(targetRow, total - 1);
-    SlidePosition targetPos = m_presentation->positionForFlatIndex(lookupRow);
-    if (!targetPos.isValid()) return false;
-
-    if (sourcePos.itemIndex != targetPos.itemIndex && targetRow > 0) {
-        SlidePosition prevPos = m_presentation->positionForFlatIndex(targetRow - 1);
-        if (!prevPos.isValid() || prevPos.itemIndex != sourcePos.itemIndex) return false;
-        targetPos = prevPos;  // Use the previous position for item lookup below
-    } else if (sourcePos.itemIndex != targetPos.itemIndex) {
-        return false;
-    }
-
-    PresentationItem* item = m_presentation->itemAt(sourcePos.itemIndex);
-    int itemIndex = sourcePos.itemIndex;
-
-    // Adjust for removal shift when dragging downward
-    if (sourceRow < targetRow) {
-        targetRow--;
-    }
-    if (sourceRow == targetRow) return false;
-
-    // SongItem: section-level drag-drop (move entire sections)
-    if (SongItem* songItem = qobject_cast<SongItem*>(item)) {
-        int fromSection = songItem->sectionOrderIndexForSlide(sourcePos.slideInItem);
-        if (fromSection < 0) return false;  // Can't drag title slide
-
-        // Determine target section
-        SlidePosition adjustedTarget = m_presentation->positionForFlatIndex(targetRow);
-        if (!adjustedTarget.isValid() || adjustedTarget.itemIndex != itemIndex) return false;
-        int toSection = songItem->sectionOrderIndexForSlide(adjustedTarget.slideInItem);
-        if (toSection < 0) toSection = 0;  // Dragging to title slide position = first section
-
-        if (fromSection == toSection) return false;
-
+    if (auto* song = qobject_cast<SongItem*>(item)) {
         m_resetting = true;
         beginResetModel();
-        songItem->moveSongSection(fromSection, toSection);
+        song->moveSongSection(drop.from, drop.to);
         endResetModel();
         m_resetting = false;
 
@@ -321,32 +262,28 @@ bool PresentationModel::dropMimeData(const QMimeData* data, Qt::DropAction actio
         return true;
     }
 
-    // ScriptureItem: convert to SlideGroupItem and move (existing behavior)
+    // ScriptureItem: convert to SlideGroupItem and move
     if (qobject_cast<ScriptureItem*>(item)) {
-        QList<Slide> slides = item->cachedSlides();
-        QString name = item->displayName();
+        QList<Slide> slides = m_presentation->slidesForGroup(drop.itemIndex);
+        slides.move(drop.from, drop.to);
 
-        SlidePosition adjustedTarget = m_presentation->positionForFlatIndex(targetRow);
-        if (!adjustedTarget.isValid() || adjustedTarget.itemIndex != itemIndex) return false;
-
-        slides.move(sourcePos.slideInItem, adjustedTarget.slideInItem);
+        auto* group = new SlideGroupItem(item->displayName(), slides);
+        group->setDefaultAutoAdvanceDuration(item->defaultAutoAdvanceDuration());
 
         m_resetting = true;
         beginResetModel();
-        m_presentation->replaceItem(itemIndex, new SlideGroupItem(name, slides));
+        m_presentation->replaceItem(drop.itemIndex, group);
         endResetModel();
         m_resetting = false;
 
-        m_presentation->viewSlide(targetRow);
+        m_presentation->viewSlide(firstRow + drop.to);
         emit presentationModified();
         return true;
     }
-
-    if (!qobject_cast<SlideGroupItem*>(item)) return false;
 
     // SlideGroupItem — use moveSlide which handles within-group moves properly
-    moveSlide(sourceRow, targetRow);
-    m_presentation->viewSlide(targetRow);
+    moveSlide(firstRow + drop.from, firstRow + drop.to);
+    m_presentation->viewSlide(firstRow + drop.to);
 
     return true;
 }
