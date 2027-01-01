@@ -48,6 +48,9 @@ public:
      */
     QSize thumbnailSize() const { return m_thumbnailSize; }
 
+    /// Space for a thumbnail with its caption and the gap to the next one
+    QSize cellSize() const;
+
     /**
      * @brief Set the index of the currently displayed slide
      *
@@ -63,7 +66,7 @@ public:
     /**
      * @brief Whether the current slide has a "LIVE" badge
      *
-     * Off if there is no output. The slide keeps its border, because it is
+     * Off if there is no output. The slide keeps a gray border, because it is
      * the one that will be shown when an output starts.
      */
     void setLiveBadgeShown(bool shown) { m_liveBadgeShown = shown; }
@@ -86,7 +89,7 @@ public:
     void setRedLetterColor(const QString& color);
 
 private:
-    QSize m_thumbnailSize;          ///< Size of each thumbnail (default 160x90)
+    QSize m_thumbnailSize;          ///< Size of each thumbnail (default 280x157)
     int m_currentSlideIndex;        ///< Index of currently displayed slide
     bool m_liveBadgeShown = false;  ///< Whether an output is showing the current slide
     int m_spacing;                  ///< Spacing around thumbnails

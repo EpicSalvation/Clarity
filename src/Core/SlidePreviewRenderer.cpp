@@ -24,7 +24,7 @@ void SlidePreviewRenderer::setVideoThumbnailGenerator(VideoThumbnailGenerator* g
 QPixmap SlidePreviewRenderer::render(const Slide& slide, const QSize& size,
                                      const RenderOptions& options)
 {
-    QPixmap pixmap(size);
+    QPixmap pixmap(size * options.devicePixelRatio);
     pixmap.fill(Qt::black);  // Default fill
 
     QPainter painter(&pixmap);
@@ -50,41 +50,37 @@ QPixmap SlidePreviewRenderer::render(const Slide& slide, const QSize& size,
         break;
     }
 
-    // Calculate scaled font size for preview
-    // Original design is 1080p, so scale font proportionally
-    int scaledFontSize = qMax(10, slide.fontSize() * size.height() / 1080);
+    // Lay the text out as on a 1080p output and let the painter shrink the
+    // result. Fonts of a few pixels have other proportions, so lines would be
+    // broken in other places than on the output.
+    painter.save();
+    const qreal scale = rect.height() / 1080.0;
+    painter.scale(scale, scale);
+    const QRect design(0, 0, qRound(rect.width() / scale), 1080);
 
     if (slide.hasTextZones()) {
         // Template slides: draw overlay globally, then per-zone legibility + text
         if (slide.overlayEnabled()) {
-            painter.fillRect(rect, slide.overlayColor());
+            painter.fillRect(design, slide.overlayColor());
         }
-        drawTextZoneLegibility(painter, slide, rect);
-        drawText(painter, slide, rect, scaledFontSize, options.redLetterColor);
+        drawTextZoneLegibility(painter, slide, design);
+        drawText(painter, slide, design, slide.fontSize(), options.redLetterColor);
     } else {
-        // Legacy single-text path
-        int margin = qMax(4, rect.width() / 20);
-        QRect textAreaRect = rect.adjusted(margin, margin, -margin, -margin);
-
         // Measure actual text bounds for container/band sizing
         QRect textBounds;
         if (!slide.text().isEmpty()) {
             QFont font(slide.fontFamily());
-            font.setPixelSize(scaledFontSize);
+            font.setPixelSize(slide.fontSize());
             QFontMetrics fm(font);
-            textBounds = fm.boundingRect(textAreaRect, Qt::AlignCenter | Qt::TextWordWrap, slide.text());
+            textBounds = fm.boundingRect(textArea(design), Qt::AlignCenter | Qt::TextWordWrap, slide.text());
         }
 
         // Draw legibility layers between background and text
-        drawLegibilityLayers(painter, slide, rect, textBounds);
+        drawLegibilityLayers(painter, slide, design, textBounds);
 
-        drawText(painter, slide, rect, scaledFontSize, options.redLetterColor);
+        drawText(painter, slide, design, slide.fontSize(), options.redLetterColor);
     }
-
-    // Draw slide number if requested
-    if (options.showSlideNumber) {
-        drawSlideNumber(painter, options.slideNumber, rect);
-    }
+    painter.restore();
 
     // Draw current slide indicator (takes precedence over highlight)
     if (options.isCurrentSlide) {
@@ -96,7 +92,15 @@ QPixmap SlidePreviewRenderer::render(const Slide& slide, const QSize& size,
     }
 
     painter.end();
+    pixmap.setDevicePixelRatio(options.devicePixelRatio);
     return pixmap;
+}
+
+QRect SlidePreviewRenderer::textArea(const QRect& rect)
+{
+    // The same width as in OutputDisplayContent.qml
+    const int margin = rect.width() / 10;
+    return rect.adjusted(margin, 0, -margin, 0);
 }
 
 void SlidePreviewRenderer::drawBackground(QPainter& painter, const Slide& slide, const QRect& rect)
@@ -214,9 +218,7 @@ void SlidePreviewRenderer::drawText(QPainter& painter, const Slide& slide, const
         return;
     }
 
-    // Use a margin for text
-    int margin = qMax(4, rect.width() / 20);
-    QRect textRect = rect.adjusted(margin, margin, -margin, -margin);
+    const QRect textRect = textArea(rect);
 
     // Scale drop shadow offsets for preview size
     int shadowOffsetX = 0, shadowOffsetY = 0;
@@ -541,35 +543,6 @@ void SlidePreviewRenderer::drawTextZoneLegibility(QPainter& painter, const Slide
             painter.restore();
         }
     }
-}
-
-void SlidePreviewRenderer::drawSlideNumber(QPainter& painter, int slideNumber, const QRect& rect)
-{
-    // Draw slide number in bottom-left corner with semi-transparent background
-    QString numberText = QString::number(slideNumber);
-
-    QFont font("Arial", 10);
-    font.setBold(true);
-    painter.setFont(font);
-
-    QFontMetrics fm(font);
-    int padding = 4;
-    int textWidth = fm.horizontalAdvance(numberText);
-    int textHeight = fm.height();
-
-    QRect bgRect(
-        rect.left() + 4,
-        rect.bottom() - textHeight - padding * 2 - 4,
-        textWidth + padding * 2,
-        textHeight + padding * 2
-    );
-
-    // Semi-transparent background
-    painter.fillRect(bgRect, QColor(0, 0, 0, 128));
-
-    // White text
-    painter.setPen(Qt::white);
-    painter.drawText(bgRect, Qt::AlignCenter, numberText);
 }
 
 void SlidePreviewRenderer::drawHighlight(QPainter& painter, const QRect& rect,

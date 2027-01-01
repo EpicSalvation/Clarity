@@ -4,6 +4,41 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2027-01-01 - UI Refresh, Step 1: Go Live, Colors, Thumbnails
+
+### Summary
+First of three steps to make Clarity look modern and be usable without training. Turning on the output was only possible with a double-click on the preview or the `O` key. Now there is a button for it.
+
+### Work Completed
+- **Go Live button** at the top right: blue when the output is off, red when the congregation sees it, disabled while it starts.
+- **Red has one meaning**: the congregation sees this. Output, confidence monitor and NDI used to be red when they were *off*. They are gray now. Alerts are amber, and "Outro" and "Ending" are no longer red.
+- **Thumbnails show the real slide.** Small ones used a font up to 2.5 times too large, so lines broke in other places than on the output. They are also sharp on high-resolution screens now.
+- Slide number and section name moved from on top of the slide to below it.
+- A slider under the slides sets their size. It replaces the setting; a size chosen there is kept. The default is larger (280 instead of 160).
+- The "IPC Server" texts are gone, and the Debug menu is only in debug builds.
+- The README described a button that didn't exist.
+
+### Technical Decisions
+- Text is laid out in 1080p coordinates and the painter scales it, instead of calculating a small font size.
+- The button and the slider never get the keyboard focus. Space would turn the output off instead of showing the next slide.
+- `ProcessManager` reports when a display is starting, so the button doesn't need to guess.
+
+### Testing
+- New `SlidePreviewTest`; it fails with the old font size. New tests for the button, the slider and old size settings.
+- Screenshots of the real window in the dark and light theme.
+
+### Issues/Blockers
+- The output doesn't scale its text with the screen: 48 is 48 pixels on every projector. Thumbnails match a 1080p output; on others, lines can still break differently.
+- The new texts aren't translated yet.
+
+### Next Steps
+- Step 2: toolbar, menus, playlist and right panel. Step 3: dialogs and slide editor. See `docs/superpowers/specs/2027-01-01-ui-refresh-design.md`.
+
+### Commit(s)
+Branch: `claude/ui-refresh-step1`
+
+---
+
 ## 2027-01-01 - Tests Run at the Same Time
 
 ### Summary

@@ -103,6 +103,13 @@ target_compile_definitions(BibleImporterTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME BibleImporter COMMAND BibleImporterTest)
 
+# Thumbnails look like the slide on the output.
+add_executable(SlidePreviewTest SlidePreviewTest.cpp TestSupport.h)
+target_link_libraries(SlidePreviewTest PRIVATE ClarityControlForTests)
+add_test(NAME SlidePreview COMMAND SlidePreviewTest)
+set_tests_properties(SlidePreview PROPERTIES
+    TIMEOUT 180 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
+
 # The report of song uses and its exports.
 add_executable(CcliReportTest CcliReportTest.cpp TestSupport.h)
 target_link_libraries(CcliReportTest PRIVATE ClarityControlForTests)

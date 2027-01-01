@@ -32,6 +32,7 @@
 #include "Core/SongLibrary.h"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -40,6 +41,7 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QShortcut>
+#include <QSlider>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -202,6 +204,16 @@ public:
         }
         outputMessages.clear();
         return changes;
+    }
+    /// How often the output was told to appear or disappear since the last call
+    int toggles()
+    {
+        settle();
+        int count = 0;
+        for (const QJsonObject& message : std::as_const(outputMessages))
+            count += message["type"] == "toggleVisibility" ? 1 : 0;
+        outputMessages.clear();
+        return count;
     }
     QString nextOnConfidence()
     {
@@ -736,9 +748,7 @@ private slots:
         // The confidence monitor is still connected, but it isn't the audience's
         service.setOutputVisible(false);
         QCOMPARE(inPlaylist(), 0);
-        const int border = inGrid();
-        QVERIFY2(border > 100, "the current slide lost its border");
-        QVERIFY2(border < badgeAndBorder - 100, "the badge is still there");
+        QCOMPARE(inGrid(), 0);   // red means that the audience sees it
 
         service.setOutputVisible(true);
         QCOMPARE(inPlaylist(), playlistBadge);
@@ -753,7 +763,68 @@ private slots:
             QCOMPARE(inGrid(), badgeAndBorder);
         }
         QTRY_COMPARE(inPlaylist(), 0);
-        QCOMPARE(inGrid(), border);
+        QCOMPARE(inGrid(), 0);
+    }
+
+    // ---- Go Live button ---------------------------------------------------
+
+    void goLiveButtonFollowsTheOutput()
+    {
+        Service service;
+        QAbstractButton* button = service.button("goLiveButton");
+        QVERIFY(button);
+        QVERIFY(button->isEnabled());
+        QCOMPARE(button->property("live").toBool(), true);
+        QVERIFY(button->text().contains("Turn Off"));
+
+        service.setOutputVisible(false);
+        QCOMPARE(button->property("live").toBool(), false);
+        QCOMPARE(button->text(), "Go Live");
+
+        service.setOutputVisible(true);
+        QCOMPARE(button->property("live").toBool(), true);
+
+        button->click();   // the output is asked to hide
+        QCOMPARE(button->property("live").toBool(), false);
+        QCOMPARE(service.toggles(), 1);
+        button->click();
+        QCOMPARE(button->property("live").toBool(), true);
+        QCOMPARE(service.toggles(), 1);
+    }
+
+    void goLiveButtonLeavesTheKeyboardAlone()
+    {
+        // Space means "next slide". It must not press the button instead.
+        Service service;
+        QCOMPARE(service.button("goLiveButton")->focusPolicy(), Qt::NoFocus);
+        QCOMPARE(service.window.findChild<QSlider*>("previewSizeSlider")->focusPolicy(), Qt::NoFocus);
+    }
+
+    void outputCanBeTurnedOffWithoutAPresentation()
+    {
+        Service service;
+        service.withDialog([&] { 
+            for (QAction* action : service.window.findChildren<QAction*>())
+                if (action->shortcut() == QKeySequence("Ctrl+W"))
+                    action->trigger();
+        }, [](QWidget* dialog) {
+            qobject_cast<QMessageBox*>(dialog)->button(QMessageBox::Discard)->click();
+        });
+        QAbstractButton* button = service.button("goLiveButton");
+        QVERIFY(button->isEnabled());
+        service.setOutputVisible(false);
+        QVERIFY(!button->isEnabled());   // nothing to show
+    }
+
+    void previewSizeSlider()
+    {
+        Service service;
+        auto* slider = service.window.findChild<QSlider*>("previewSizeSlider");
+        QCOMPARE(slider->value(), 280);
+        const int before = service.grid()->gridSize().width();
+        slider->setValue(500);
+        QCOMPARE(service.grid()->gridSize().width(), before + 220);
+        QCOMPARE(SettingsManager().slidePreviewWidth(), 500);
     }
 
     // ---- Escape and clickers ----------------------------------------------

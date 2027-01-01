@@ -201,6 +201,7 @@ private slots:
 
         QCOMPARE(starts(), 1);
         QCOMPARE(alertText(window), QString());
+        QCOMPARE(window.findChild<QPushButton*>("goLiveButton")->text(), "Go Live");
     }
 
     void hiddenOutputIsNotRestarted()
@@ -240,7 +241,12 @@ private slots:
         window.show();
         QVERIFY(call(window, "newPresentation"));
         QVERIFY(call(window, "toggleOutputDisplay"));
+        auto* goLive = window.findChild<QPushButton*>("goLiveButton");
+        QVERIFY(!goLive->isEnabled());
+        QCOMPARE(goLive->text(), "Starting...");
         QTRY_VERIFY_WITH_TIMEOUT(!alertText(window).isEmpty(), 20000);
+        QVERIFY(goLive->isEnabled());   // for another try
+        QCOMPARE(goLive->text(), "Go Live");
     }
 
     void pressingLaunchTwiceStartsOneOutput()

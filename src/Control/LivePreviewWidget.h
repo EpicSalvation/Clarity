@@ -98,6 +98,7 @@ private:
      * @brief Update the cached preview pixmap
      */
     void updateCachedPreview();
+    QSize previewSize() const;   ///< The largest 16:9 area below the title
 
     QString m_title;             ///< Display title
     QString m_redLetterColor = "#cc0000";

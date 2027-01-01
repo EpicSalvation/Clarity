@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "ConfidencePreviewWidget.h"
+#include "AppStyle.h"
 #include <QPainter>
 #include <QPaintEvent>
 #include <QResizeEvent>
@@ -95,8 +96,8 @@ void ConfidencePreviewWidget::paintEvent(QPaintEvent* event)
     QRect contentRect(0, titleHeight, width(), height() - titleHeight);
     renderConfidenceMonitor(painter, contentRect);
 
-    // Draw status border around entire widget (green=active, red=inactive)
-    QColor statusBorderColor = m_active ? QColor("#22c55e") : QColor("#ef4444");
+    // Green when on. Red is for what the congregation sees.
+    const QColor statusBorderColor = m_active ? AppStyle::successColor() : palette().color(QPalette::Mid);
     painter.setPen(QPen(statusBorderColor, 3));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(rect().adjusted(1, 1, -1, -1));

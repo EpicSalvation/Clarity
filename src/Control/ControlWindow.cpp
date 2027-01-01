@@ -163,9 +163,9 @@ ControlWindow::ControlWindow(QWidget* parent)
 
     // Start IPC server
     if (m_ipcServer->start()) {
-        m_statusLabel->setText(tr("IPC Server: Running"));
+        m_statusLabel->clear();
     } else {
-        m_statusLabel->setText(tr("IPC Server: Failed to start"));
+        m_statusLabel->setText(tr("The output can't connect to this window. Close Clarity and start it again."));
     }
 
     // Connect IPC signals
@@ -355,10 +355,9 @@ ControlWindow::ControlWindow(QWidget* parent)
         updateUI();
     });
 
-    // Handle slide preview size changes from settings
-    connect(m_settingsManager, &SettingsManager::slidePreviewSizeChanged, this, [this](const QString& size) {
-        applySlidePreviewSize(size);
-    });
+    // E.g. all settings were reset
+    connect(m_settingsManager, &SettingsManager::slidePreviewWidthChanged,
+            m_previewSizeSlider, &QSlider::setValue);
 
     // Silent startup update check — at most once per day, guarded by flag so it fires only once
     if (!m_updateCheckInitiated) {
@@ -456,7 +455,8 @@ void ControlWindow::setupUI()
     helpMenu->addSeparator();
     helpMenu->addAction(tr("&About Clarity..."), this, &ControlWindow::showAbout);
 
-    // Debug menu — testing tools for development
+#ifndef QT_NO_DEBUG
+    // Debug menu — testing tools for development, not part of releases
     QMenu* debugMenu = menuBar->addMenu(tr("&Debug"));
     debugMenu->addAction(tr("Simulate &Crash"), this, []() {
         // Immediate unclean termination — bypasses all destructors and cleanup.
@@ -464,6 +464,7 @@ void ControlWindow::setupUI()
         qWarning() << "ControlWindow: Simulating crash via abort()";
         std::abort();
     });
+#endif
 
     setMenuBar(menuBar);
 
@@ -534,6 +535,17 @@ void ControlWindow::setupUI()
     QWidget* toolbarSpacer = new QWidget(this);
     toolbarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_insertToolBar->addWidget(toolbarSpacer);
+
+    // Puts the output on screen and takes it off again. It must never have the
+    // keyboard focus: Space would press it instead of showing the next slide.
+    m_goLiveButton = new QPushButton(this);
+    m_goLiveButton->setObjectName("goLiveButton");
+    m_goLiveButton->setFocusPolicy(Qt::NoFocus);
+    m_goLiveButton->setMinimumSize(170, 38);
+    connect(m_goLiveButton, &QPushButton::clicked, this, &ControlWindow::toggleOutputDisplay);
+    connect(m_processManager, &ProcessManager::startingChanged, this, &ControlWindow::updateGoLiveButton);
+    m_insertToolBar->addWidget(m_goLiveButton);
+    updateGoLiveButton();
 
     // Settings button — always enabled regardless of presentation state
     m_settingsAction = m_insertToolBar->addAction(
@@ -677,7 +689,7 @@ void ControlWindow::setupUI()
     m_slideGridView->setItemDelegate(m_slideDelegate);
 
     // Apply saved slide preview size
-    applySlidePreviewSize(m_settingsManager->slidePreviewSize());
+    applySlidePreviewWidth(m_settingsManager->slidePreviewWidth());
 
     connect(m_slideGridView, &QListView::clicked, this, &ControlWindow::onSlideClicked);
     connect(m_slideGridView, &QListView::doubleClicked, this, &ControlWindow::onSlideDoubleClicked);
@@ -717,6 +729,26 @@ void ControlWindow::setupUI()
     gridPanelLayout->addLayout(gridToolbar);
 
     gridPanelLayout->addWidget(m_slideGridView, 1);
+
+    // No keyboard focus: the arrow keys change slides
+    m_previewSizeSlider = new QSlider(Qt::Horizontal, this);
+    m_previewSizeSlider->setObjectName("previewSizeSlider");
+    m_previewSizeSlider->setFocusPolicy(Qt::NoFocus);
+    m_previewSizeSlider->setRange(SettingsManager::MIN_PREVIEW_WIDTH, SettingsManager::MAX_PREVIEW_WIDTH);
+    m_previewSizeSlider->setPageStep(80);
+    m_previewSizeSlider->setValue(m_settingsManager->slidePreviewWidth());
+    m_previewSizeSlider->setFixedWidth(140);
+    m_previewSizeSlider->setToolTip(tr("Size of the slides in this list"));
+    connect(m_previewSizeSlider, &QSlider::valueChanged, this, [this](int width) {
+        applySlidePreviewWidth(width);
+        if (!m_previewSizeSlider->isSliderDown())
+            m_settingsManager->setSlidePreviewWidth(width);
+    });
+    connect(m_previewSizeSlider, &QSlider::sliderReleased, this, [this] {
+        m_settingsManager->setSlidePreviewWidth(m_previewSizeSlider->value());
+    });
+    gridPanelLayout->addSpacing(6);
+    gridPanelLayout->addWidget(m_previewSizeSlider, 0, Qt::AlignRight);
 
     contentLayout->addWidget(gridPanel, 1);  // Grid panel takes remaining space
 
@@ -792,7 +824,7 @@ void ControlWindow::setupUI()
     connect(m_livePreviewPanel, &LivePreviewPanel::timerPauseClicked, this, &ControlWindow::onPauseTimer);
     connect(m_livePreviewPanel, &LivePreviewPanel::timerResetClicked, this, &ControlWindow::onResetTimer);
 
-    // Display alert: a red bar across the top of the window. A message box would
+    // Display alert: an amber bar across the top of the window. A message box would
     // block the slide shortcuts in the middle of a service, and the status bar
     // is too easy to miss when the audience has just lost the picture.
     m_alertBar = new QToolBar(tr("Display Alert"), this);
@@ -800,9 +832,9 @@ void ControlWindow::setupUI()
     m_alertBar->setMovable(false);
     m_alertBar->toggleViewAction()->setVisible(false);   // not a user-managed toolbar
     m_alertBar->setStyleSheet(QString("QToolBar { background: %1; border: none; padding: 4px; }"
-                                      "QToolBar QLabel, QToolBar QToolButton { color: white;"
+                                      "QToolBar QLabel, QToolBar QToolButton { color: #1a1a1a;"
                                       " font-weight: bold; }")
-                                  .arg(QColor("#b91c1c").name()));
+                                  .arg(QColor("#f5b83d").name()));
     m_alertLabel = new QLabel(m_alertBar);
     m_alertLabel->setObjectName("displayAlertText");
     m_alertLabel->setWordWrap(true);
@@ -817,7 +849,7 @@ void ControlWindow::setupUI()
     m_alertBar->hide();
 
     // Status bar
-    m_statusLabel = new QLabel(tr("Ready"), this);
+    m_statusLabel = new QLabel(this);
     statusBar()->addWidget(m_statusLabel);
 
     // Remote server status label (right side of status bar) - clickable for QR code
@@ -1039,6 +1071,24 @@ void ControlWindow::updateMenuStates()
     // Enable/disable individual insert actions; m_settingsAction is always enabled
     for (QAction* action : qAsConst(m_insertActions))
         action->setEnabled(hasPresentation);
+    updateGoLiveButton();
+}
+
+void ControlWindow::updateGoLiveButton()
+{
+    const bool starting = m_processManager->isStarting("output");
+    m_goLiveButton->setText(starting ? tr("Starting...")
+                            : m_outputVisible ? tr("● Live - Turn Off") : tr("Go Live"));
+    m_goLiveButton->setToolTip(m_outputVisible
+        ? tr("The congregation sees the output. Click to turn it off (O)")
+        : tr("Show the output on the congregation's screen (O)"));
+    // Without a presentation there is nothing to show, but it can be turned off
+    m_goLiveButton->setEnabled(!starting && (m_hasPresentation || m_outputVisible));
+
+    m_goLiveButton->setProperty("primary", !m_outputVisible);
+    m_goLiveButton->setProperty("live", m_outputVisible);
+    m_goLiveButton->style()->unpolish(m_goLiveButton);   // applies the stylesheet again
+    m_goLiveButton->style()->polish(m_goLiveButton);
 }
 
 void ControlWindow::updateUI()
@@ -1427,14 +1477,12 @@ void ControlWindow::onSlideClicked(const QModelIndex& index)
 void ControlWindow::onClientConnected(QLocalSocket* client)
 {
     Q_UNUSED(client);
-    m_statusLabel->setText(tr("IPC Server: Client connected"));
     // Note: Current slide is sent when client identifies itself in onMessageReceived
 }
 
 void ControlWindow::onClientDisconnected(QLocalSocket* client)
 {
     Q_UNUSED(client);
-    m_statusLabel->setText(tr("IPC Server: Client disconnected"));
 
     // A display closed while waiting for its screen won't appear any more
     const QSet<QString> waiting = m_displaysWithoutScreen;
@@ -1702,6 +1750,7 @@ void ControlWindow::updatePreviewStates()
         m_ndiVisible = false;
 
     m_livePreviewPanel->setOutputActive(m_outputVisible);
+    updateGoLiveButton();
     m_livePreviewPanel->setConfidenceActive(m_confidenceVisible);
     m_livePreviewPanel->setNdiActive(m_ndiVisible);
 
@@ -1715,25 +1764,11 @@ void ControlWindow::updatePreviewStates()
         updateAutoAdvanceForAudience();
 }
 
-void ControlWindow::applySlidePreviewSize(const QString& size)
+void ControlWindow::applySlidePreviewWidth(int width)
 {
-    QSize thumbnailSize;
-    QSize gridCellSize;
-
-    if (size == "large") {
-        thumbnailSize = QSize(640, 360);
-        gridCellSize = QSize(660, 390);
-    } else if (size == "medium") {
-        thumbnailSize = QSize(320, 180);
-        gridCellSize = QSize(340, 210);
-    } else {
-        // "small" (default)
-        thumbnailSize = QSize(160, 90);
-        gridCellSize = QSize(180, 120);
-    }
-
-    m_slideDelegate->setThumbnailSize(thumbnailSize);
-    m_slideGridView->setGridSize(gridCellSize);
+    m_slideDelegate->setThumbnailSize(QSize(width, width * 9 / 16));
+    m_slideGridView->setGridSize(m_slideDelegate->cellSize());
+    m_slideGridView->scrollTo(m_slideGridView->currentIndex());
     m_slideGridView->viewport()->update();
 }
 
@@ -4091,7 +4126,7 @@ Clicking the playlist, right-clicking a slide, adding and editing don't.</p>
 <tr><td><b>T</b></td><td>Clear text (keep background)</td></tr>
 <tr><td><b>R</b></td><td>Clear background (keep text)</td></tr>
 <tr><td><b>Escape</b></td><td>Black screen (pressing it again keeps it black)</td></tr>
-<tr><td><b>O</b></td><td>Toggle output display</td></tr>
+<tr><td><b>O</b></td><td>Go live / turn the output off</td></tr>
 <tr><td><b>F</b></td><td>Toggle output fullscreen</td></tr>
 <tr><td><b>C</b></td><td>Toggle confidence monitor</td></tr>
 <tr><td><b>N</b></td><td>Toggle NDI output</td></tr>
@@ -4161,7 +4196,13 @@ void ControlWindow::startMainTour()
     steps.append({
         m_livePreviewPanel->outputPreviewWidget(),
         tr("Live Preview"),
-        tr("This preview shows exactly what is currently displayed on your output screen. Double-click it to toggle the output display on or off.")
+        tr("This preview shows exactly what is currently displayed on your output screen. It has a red border while the congregation can see it.")
+    });
+
+    steps.append({
+        m_goLiveButton,
+        tr("Go Live"),
+        tr("Click here to show the output on the congregation's screen, and again to turn it off. Whatever is red in Clarity is what they can see.")
     });
 
     steps.append({

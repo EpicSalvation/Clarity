@@ -114,6 +114,7 @@ bool ProcessManager::launch(const QString& clientType, const QStringList& args)
     });
     timeout->start(CONNECT_TIMEOUT_MS);
     m_starting.insert(clientType, timeout);
+    emit startingChanged();
     return true;
 }
 
@@ -122,6 +123,7 @@ void ProcessManager::displayConnected(const QString& clientType)
     if (QTimer* timeout = m_starting.take(clientType)) {
         timeout->stop();
         timeout->deleteLater();
+        emit startingChanged();
     }
 }
 

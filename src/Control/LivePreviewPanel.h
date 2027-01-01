@@ -69,12 +69,12 @@ public:
     void clearAll();
 
     /**
-     * @brief Set the output preview active state (green/red border)
+     * @brief Set the output preview active state (red/gray border)
      */
     void setOutputActive(bool active);
 
     /**
-     * @brief Set the confidence preview active state (green/red border)
+     * @brief Set the confidence preview active state (green/gray border)
      */
     void setConfidenceActive(bool active);
 
@@ -101,7 +101,7 @@ public:
     QSize minimumSizeHint() const override;
 
     /**
-     * @brief Set the NDI output active state (green/red border)
+     * @brief Set the NDI output active state (red/gray border)
      */
     void setNdiActive(bool active);
 
