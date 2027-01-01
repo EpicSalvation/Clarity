@@ -194,6 +194,8 @@ ctest --test-dir build --output-on-failure
 
 On Windows, add `-C Release` and make sure Qt's `bin` folder is on your `PATH`.
 
+GitHub runs them on Windows for every pull request (`.github/workflows/windows-tests.yml`).
+
 ### FFmpeg Setup (for video thumbnails)
 
 Video thumbnails require FFmpeg to be installed:

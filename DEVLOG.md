@@ -4,6 +4,31 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Tests Run on GitHub
+
+### Summary
+Every pull request and every change of `main` is now built and tested on Windows by GitHub. Before, a change was only tested if somebody did it on their own computer.
+
+### Work Completed
+- New workflow `windows-tests.yml`, with the same Qt and compiler versions as in development. Qt is kept in the cache of GitHub after the first run.
+- CTest shows why a test failed on Windows. Qt had sent that to the debugger, so only "Failed" was visible.
+
+### Technical Decisions
+- The steps run in PowerShell. Git's bash puts its own MinGW folder first in PATH, and some test programs did not start with the C++ library in it.
+- Tests that share storage still run one after the other (`RUN_SERIAL`).
+- The Mac build stays switched off.
+
+### Testing
+- All 25 test programs pass on GitHub. A run takes about 11 minutes.
+
+### Next Steps
+- Let a single slide of a timed group wait for the operator.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Open Questions of the Test Sets
 
 ### Summary
@@ -31,7 +56,7 @@ Five small problems found while writing the tests, which needed a decision first
 - API.Bible with several passages was only tested with made-up replies.
 
 ### Next Steps
-- Pull request. Then: let a single slide of a timed group wait for the operator, and run the tests on GitHub (Windows).
+- Pull request.
 
 ### Commit(s)
 Branch: `claude/slide-save-load-tests`
