@@ -36,6 +36,12 @@ EsvScriptureDialog::EsvScriptureDialog(EsvApiClient* esvClient, SettingsManager*
     m_searchEdit->setFocus();
 }
 
+EsvScriptureDialog::~EsvScriptureDialog()
+{
+    // The client outlives the dialog. A late answer isn't for the next one.
+    m_esvClient->cancel();
+}
+
 bool EsvScriptureDialog::hasValidContent() const
 {
     return m_passage.isValid();

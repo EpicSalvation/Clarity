@@ -124,6 +124,11 @@ add_executable(AutoAdvanceTest AutoAdvanceTest.cpp TestSupport.h)
 target_link_libraries(AutoAdvanceTest PRIVATE ClarityControlForTests)
 add_test(NAME AutoAdvance COMMAND AutoAdvanceTest)
 
+# Scripture from the ESV API and API.Bible, with a local server in their place.
+add_executable(OnlineBibleTest OnlineBibleTest.cpp TestSupport.h)
+target_link_libraries(OnlineBibleTest PRIVATE ClarityControlForTests)
+add_test(NAME OnlineBible COMMAND OnlineBibleTest)
+
 # These only write to folders of their own, so they may overlap. A damaged
 # file must not make an import run forever.
 set_tests_properties(SongImport BibleReference BibleImporter PROPERTIES
@@ -142,7 +147,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

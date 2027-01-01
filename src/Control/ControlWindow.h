@@ -116,6 +116,8 @@ private slots:
     // Content insertion
     void onInsertScripture();
     void onPurgeEsvCache();
+    /// Updates the number of ESV verses in the presentation, for the limit of 500
+    void countEsvVerses();
     void onInsertSong();
     void onInsertSlideGroup();
     void onInsertSlideGroupFromLibrary(int groupId);

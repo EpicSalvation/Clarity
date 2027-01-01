@@ -36,6 +36,7 @@ class ApiBibleScriptureDialog : public QWidget {
 public:
     explicit ApiBibleScriptureDialog(ApiBibleClient* client, SettingsManager* settings = nullptr,
                                      ThemeManager* themeManager = nullptr, QWidget* parent = nullptr);
+    ~ApiBibleScriptureDialog() override;
 
     /**
      * @brief Whether valid content is available for insertion
@@ -53,6 +54,9 @@ public:
      * @brief Get the fetched passage data
      */
     ApiBiblePassage passage() const { return m_passage; }
+
+    /// The Bible that the next search uses
+    QString selectedBibleId() const;
 
     /**
      * @brief Get whether one verse per slide is selected
@@ -97,7 +101,6 @@ private:
     void onBibleVersionChanged(int index);
     void filterBiblesByLanguage(const QString& languageId);
     void populateEditions(const QString& abbreviation);
-    QString selectedBibleId() const;
 
     // References
     ApiBibleClient* m_client;
@@ -132,6 +135,7 @@ private:
 
     // Fetched data
     ApiBiblePassage m_passage;
+    QString m_searchedBibleId;   ///< The Bible of the last search
 
     // Style settings
     QColor m_backgroundColor;

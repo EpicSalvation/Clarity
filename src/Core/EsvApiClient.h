@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QList>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QPointer>
 
 namespace Clarity {
 
@@ -27,7 +29,7 @@ struct EsvPassage {
     QList<EsvVerse> verses;  ///< Individual parsed verses
     QString fullText;        ///< Full passage text as returned by API
     QString copyright;       ///< Copyright notice (required by ESV terms)
-    int verseCount;          ///< Number of verses in the passage
+    int verseCount = 0;      ///< Number of verses in the passage
 
     bool isValid() const { return !canonical.isEmpty() && verseCount > 0; }
 };
@@ -38,7 +40,7 @@ struct EsvPassage {
  * Handles authentication, request construction, and response parsing
  * for the ESV passage text endpoint.
  *
- * ESV API usage restrictions (enforced by this client):
+ * ESV API usage restrictions (the dialog warns about the first):
  * - Max 500 cached verses at any time
  * - Max 5,000 queries/day, 1,000/hour, 60/minute
  * - Cached content should be periodically flushed
@@ -57,6 +59,12 @@ public:
      */
     void setApiKey(const QString& key);
 
+    /// Where to send requests, if not to the real service
+    void setBaseUrl(const QString& url) { m_baseUrl = url; }
+
+    /// How long to wait for the service before giving up
+    void setTimeout(int ms) { m_timeoutMs = ms; }
+
     /**
      * @brief Get the current API key
      */
@@ -72,30 +80,26 @@ public:
      * @param reference Bible reference (e.g., "John 3:16", "Romans 8:28-30")
      *
      * Results are delivered via passageFetched() or fetchError() signals.
+     * A request that is still running is cancelled.
      */
     void fetchPassage(const QString& reference);
 
     /**
-     * @brief Get the number of ESV verses currently cached in the session
+     * @brief Forget the running request. No signal is emitted for it.
+     */
+    void cancel();
+
+    /**
+     * @brief Get the number of ESV verses in the open presentation
      *
      * Per ESV API terms, applications may not cache more than 500 verses.
      */
     int cachedVerseCount() const { return m_cachedVerseCount; }
 
     /**
-     * @brief Add to the cached verse count (called when ESV slides are created)
+     * @brief Set the number of ESV verses in the open presentation
      */
-    void addCachedVerses(int count);
-
-    /**
-     * @brief Subtract from the cached verse count (called when ESV slides are removed)
-     */
-    void removeCachedVerses(int count);
-
-    /**
-     * @brief Reset the cached verse count to zero (called on purge/close)
-     */
-    void resetCachedVerseCount();
+    void setCachedVerseCount(int count) { m_cachedVerseCount = count; }
 
     /**
      * @brief Check if adding more verses would exceed the 500-verse cache limit
@@ -118,19 +122,13 @@ signals:
      */
     void fetchError(const QString& errorMessage);
 
-    /**
-     * @brief Emitted when the cached verse count changes
-     */
-    void cachedVerseCountChanged(int count);
-
-private slots:
+private:
     void onNetworkReply(QNetworkReply* reply);
 
-private:
     /**
      * @brief Parse the API JSON response into an EsvPassage
      */
-    EsvPassage parseResponse(const QByteArray& data) const;
+    EsvPassage parseResponse(const QJsonObject& root) const;
 
     /**
      * @brief Parse verse text with [N] markers into individual verses
@@ -138,10 +136,11 @@ private:
     QList<EsvVerse> parseVerses(const QString& passageText) const;
 
     QNetworkAccessManager* m_networkManager;
+    QPointer<QNetworkReply> m_reply;   ///< The running request
+    QString m_baseUrl;
+    int m_timeoutMs = 20000;
     QString m_apiKey;
     int m_cachedVerseCount;
-
-    static const QString API_BASE_URL;
 };
 
 } // namespace Clarity

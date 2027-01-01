@@ -144,18 +144,6 @@ ControlWindow::ControlWindow(QWidget* parent)
     // Initialize Bible database
     initializeBibleDatabase();
 
-    // Initialize ESV API client with saved key
-    if (m_settingsManager->hasEsvApiKey()) {
-        m_esvApiClient->setApiKey(m_settingsManager->esvApiKey());
-    }
-    // Restore cached verse count from settings
-    m_esvApiClient->addCachedVerses(m_settingsManager->esvCachedVerseCount());
-
-    // Initialize API.bible client with saved key
-    if (m_settingsManager->hasApiBibleApiKey()) {
-        m_apiBibleClient->setApiKey(m_settingsManager->apiBibleApiKey());
-    }
-
     // Load song library
     const bool firstStart = !QFile::exists(m_songLibrary->storage().path());
     m_songLibrary->loadLibrary();
@@ -1508,6 +1496,7 @@ void ControlWindow::onMessageReceived(QLocalSocket* client, const QJsonObject& m
 
 void ControlWindow::onSettings()
 {
+    countEsvVerses();
     SettingsDialog dialog(m_settingsManager, this);
     dialog.setBibleDatabase(m_bibleDatabase);
     dialog.setThemeManager(m_themeManager);
@@ -2745,12 +2734,9 @@ void ControlWindow::initializeBibleDatabase()
 void ControlWindow::onInsertScripture()
 {
     // Sync API keys from settings in case they were changed
-    if (m_settingsManager->hasEsvApiKey()) {
-        m_esvApiClient->setApiKey(m_settingsManager->esvApiKey());
-    }
-    if (m_settingsManager->hasApiBibleApiKey()) {
-        m_apiBibleClient->setApiKey(m_settingsManager->apiBibleApiKey());
-    }
+    m_esvApiClient->setApiKey(m_settingsManager->esvApiKey());
+    m_apiBibleClient->setApiKey(m_settingsManager->apiBibleApiKey());
+    countEsvVerses();
 
     ScriptureInsertDialog dialog(m_bibleDatabase, m_esvApiClient, m_apiBibleClient,
                                   m_settingsManager, m_themeManager, this);
@@ -2810,14 +2796,9 @@ void ControlWindow::onInsertScripture()
         esvItem->setIncludeHeaderSlide(true);
         esvItem->setItemStyle(page->slideStyle());
 
-        // Track cached verse count (per ESV API terms: max 500 cached verses)
-        m_esvApiClient->addCachedVerses(passage.verseCount);
-        m_settingsManager->setEsvCachedVerseCount(m_esvApiClient->cachedVerseCount());
-
         m_presentationModel->insertItem(insertItemIndex, esvItem);
         qDebug() << "Inserted ESV scripture item:" << esvItem->displayName()
-                 << "(" << passage.verseCount << "verses, total cached:"
-                 << m_esvApiClient->cachedVerseCount() << ")";
+                 << "(" << passage.verseCount << "verses)";
         break;
     }
     case ScriptureInsertDialog::ScriptureSource::ApiBible: {
@@ -2843,6 +2824,21 @@ void ControlWindow::onInsertScripture()
     }
 
     showItem(insertItemIndex);
+}
+
+void ControlWindow::countEsvVerses()
+{
+    // Counted afresh each time: verses also come and go by deleting, undoing
+    // and opening files
+    int count = 0;
+    if (Presentation* presentation = m_presentationModel->presentation()) {
+        for (PresentationItem* item : presentation->items()) {
+            if (auto* esvItem = qobject_cast<EsvScriptureItem*>(item))
+                count += esvItem->verseCount();
+        }
+    }
+    m_esvApiClient->setCachedVerseCount(count);
+    m_settingsManager->setEsvCachedVerseCount(count);
 }
 
 void ControlWindow::onPurgeEsvCache()
@@ -2876,7 +2872,7 @@ void ControlWindow::onPurgeEsvCache()
         tr("This will remove the cached text from %1 ESV scripture item(s) "
            "(%2 verses) in the current presentation.\n\n"
            "The items will remain in the presentation but will show placeholder text. "
-           "This action cannot be undone.\n\n"
+           "You can undo this until you close the presentation.\n\n"
            "Continue?")
             .arg(esvItemCount).arg(esvVerseCount),
         QMessageBox::Yes | QMessageBox::No);
@@ -2897,10 +2893,6 @@ void ControlWindow::onPurgeEsvCache()
             }
         }
     }
-
-    // Reset cached verse count
-    m_esvApiClient->resetCachedVerseCount();
-    m_settingsManager->setEsvCachedVerseCount(0);
 
     qDebug() << "Purged ESV cache: removed" << esvVerseCount << "cached verses from"
              << esvItemCount << "items";

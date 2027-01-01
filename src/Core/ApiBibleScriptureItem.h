@@ -34,7 +34,7 @@ public:
     ItemType type() const override { return ApiBibleScriptureItemType; }
     QString displayName() const override;
     QString displaySubtitle() const override;
-    QList<Slide> generateSlides() const override;
+    QList<Slide> generateSlides() const override { return generateSlides(false); }
 
     // Passage data
     /**
@@ -87,6 +87,9 @@ public:
     static ApiBibleScriptureItem* fromJson(const QJsonObject& json, SettingsManager* settings = nullptr);
 
 private:
+    /// @param oldReferences As older versions named verses, "John 3:16-17:16"
+    QList<Slide> generateSlides(bool oldReferences) const;
+
     QString m_reference;
     QList<ApiBibleVerse> m_verses;
     QString m_copyright;

@@ -4,6 +4,45 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - ESV and API.Bible Tests
+
+### Summary
+Tests of scripture from the two online services, with a local web server in their place. They found wrong references on slides, missing copyright notices, damaged red letters and a count of ESV verses that never went down. All are fixed.
+
+### Work Completed
+- **Reference of each verse:** slides with one verse said "John 3:16-17:16". Now they say "John 3:16", also across chapters, for several passages and for books with one chapter. Keyword search results name their own verse. New `verseReferences()`.
+- **API.bible copyright:** the notice sent with the passage was replaced by the one from the list of Bibles, and the list contains none unless asked for. So the copyright slide lacked it. Both are fixed.
+- **API.bible text:** section headings and footnotes ended up in the verse before them, and symbols such as `&#8217;` were shown as code. Red letters ended early after "Lord" in small capitals, could carry over between verses, and lost their line breaks.
+- **Wrong translation named:** choosing another Bible while waiting for the answer labelled the text with that one.
+- **Errors:** there was no time limit, so "Fetching..." could stay forever (now 20 seconds without data). The sign-in page of a guest network was reported as a wrong reference.
+- **Late answers** of an earlier search, or of a dialog already closed, no longer replace the current one.
+- **A deleted API key** was used until the next start.
+- **ESV verse count:** it grew with every insertion, across restarts, and only purging reset it, which needs ESV text in the open presentation. Now it is the number of verses in the open presentation.
+- **Purging** left edited verses in the file. Its question said it can't be undone, but it can.
+
+### Technical Decisions
+- **Edits in existing files** are found by a hash of the slide's text, which includes the reference. `moveEdits()` updates the hashes on opening, so edited verses aren't lost.
+- **API.bible HTML** is read tag by tag instead of with replacements. Plain text and red letters come from the same pass, so they can't differ.
+- **The ESV limit** is still only a warning.
+
+### Testing
+- New `OnlineBibleTest`. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Not tried with the real services, which need keys. The ESV documentation doesn't show how verses are numbered after a chapter break, so both likely forms are accepted.
+- ESV verses in other saved files aren't counted, and neither are those in passages turned into slide groups.
+- Of a search for several passages, API.bible's first one is used.
+- Presentations saved before this still lack the API.bible copyright notice. Insert the passage again to add it.
+
+### Next Steps
+- Tests of the phone remote.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Setting Group-Level Auto-Advance
 
 ### Summary

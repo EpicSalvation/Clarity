@@ -44,6 +44,7 @@ public:
      */
     explicit EsvScriptureDialog(EsvApiClient* esvClient, SettingsManager* settings = nullptr,
                                 ThemeManager* themeManager = nullptr, QWidget* parent = nullptr);
+    ~EsvScriptureDialog() override;
 
     /**
      * @brief Whether valid content is available for insertion

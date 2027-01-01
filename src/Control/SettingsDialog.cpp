@@ -1025,7 +1025,7 @@ void SettingsDialog::loadSettings()
     // Load ESV API settings
     m_esvApiKeyEdit->setText(m_settingsManager->esvApiKey());
     int cachedVerses = m_settingsManager->esvCachedVerseCount();
-    m_esvCacheStatusLabel->setText(tr("%1 / %2 verses cached").arg(cachedVerses).arg(500));
+    m_esvCacheStatusLabel->setText(tr("%1 / %2 verses in this presentation").arg(cachedVerses).arg(500));
 
     // Load API.bible settings
     m_apiBibleApiKeyEdit->setText(m_settingsManager->apiBibleApiKey());

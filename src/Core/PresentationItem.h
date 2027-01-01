@@ -269,6 +269,13 @@ protected:
         Slide values;          ///< Holds the edited text, notes, transition and auto-advance
     };
 
+    /// After a change to how slides are generated: edits made on one of the
+    /// @p before slides now belong to the one at the same place in @p after.
+    void moveEdits(const QList<Slide>& before, const QList<Slide>& after);
+
+    /// Undoes all edits of texts, but keeps notes and timing
+    void discardTextEdits();
+
     QString m_uuid;
     SlideStyle m_itemStyle;
     bool m_hasCustomStyle;

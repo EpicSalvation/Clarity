@@ -175,6 +175,25 @@ void PresentationItem::matchEditsToSlides(const QList<Slide>& generated) const
     m_perSlideStyles = styles;
 }
 
+void PresentationItem::moveEdits(const QList<Slide>& before, const QList<Slide>& after)
+{
+    QHash<QString, QString> newHashes;
+    for (int i = 0; i < before.count() && i < after.count(); ++i)
+        newHashes.insert(textHash(before[i]), textHash(after[i]));
+    for (SlideEdit& edit : m_slideEdits)
+        edit.sourceHash = newHashes.value(edit.sourceHash, edit.sourceHash);
+    invalidateSlideCache();
+}
+
+void PresentationItem::discardTextEdits()
+{
+    for (SlideEdit& edit : m_slideEdits) {
+        edit.hasText = false;
+        copyText(Slide(), edit.values);
+    }
+    invalidateSlideCache();
+}
+
 void PresentationItem::editSlide(int slideIndex, const Slide& edited)
 {
     const QList<Slide> current = cachedSlides();

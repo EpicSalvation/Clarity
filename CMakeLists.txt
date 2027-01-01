@@ -121,6 +121,8 @@ add_library(ClarityCore STATIC
     src/Core/SlideBookmark.cpp
     src/Core/UndoManager.h
     src/Core/UndoManager.cpp
+    src/Core/VerseReferences.h
+    src/Core/VerseReferences.cpp
     src/Core/EsvApiClient.h
     src/Core/EsvApiClient.cpp
     src/Core/EsvScriptureItem.h
