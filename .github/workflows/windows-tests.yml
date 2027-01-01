@@ -77,6 +77,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --parallel
 
-      # Tests that share storage never overlap, see tests/CMakeLists.txt
+      # More than there are processors: the longest tests mostly wait for timers
       - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error -j4
+        run: ctest --test-dir build --output-on-failure --no-tests=error -j8

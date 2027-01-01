@@ -25,7 +25,7 @@ QString SingleInstance::fileToOpen(const QStringList& arguments)
 SingleInstance::Result SingleInstance::handOver(const QString& filePath, int timeoutMs)
 {
     QLocalSocket socket;
-    socket.connectToServer(IpcServer::SERVER_NAME);
+    socket.connectToServer(IpcServer::serverName);
     // Fails at once if nobody listens, also after a crash left the socket file
     if (!socket.waitForConnected(1000))
         return Result::NotRunning;

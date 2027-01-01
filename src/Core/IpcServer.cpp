@@ -8,7 +8,7 @@
 
 namespace Clarity {
 
-const QString IpcServer::SERVER_NAME = QStringLiteral("clarity-ipc");
+QString IpcServer::serverName = QStringLiteral("clarity-ipc");
 
 IpcServer::IpcServer(QObject* parent)
     : QObject(parent)
@@ -25,19 +25,19 @@ IpcServer::~IpcServer()
 bool IpcServer::start()
 {
     // Remove any existing server (in case of previous crash)
-    QLocalServer::removeServer(SERVER_NAME);
+    QLocalServer::removeServer(serverName);
 
     // Restrict the socket to the current user so other local accounts
     // cannot connect and inject slide/control messages.
     m_server->setSocketOptions(QLocalServer::UserAccessOption);
 
-    if (!m_server->listen(SERVER_NAME)) {
+    if (!m_server->listen(serverName)) {
         qCritical() << "IpcServer: Failed to start server:" << m_server->errorString();
         emit errorOccurred(m_server->errorString());
         return false;
     }
 
-    qDebug() << "IpcServer: Server started, listening on" << SERVER_NAME;
+    qDebug() << "IpcServer: Server started, listening on" << serverName;
     return true;
 }
 

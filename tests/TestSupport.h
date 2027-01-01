@@ -3,10 +3,13 @@
 
 #pragma once
 
+#include "Core/IpcServer.h"
+
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -31,8 +34,11 @@ inline void isolateStorage(bool keepSettings = false)
 
     // QSettings ignores test mode (on Windows it is the registry), but
     // SettingsManager keys on these names, so a different name isolates it too.
+    // Each test program has its own, which lets them run at the same time.
+    const QString program = QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName();
     QCoreApplication::setOrganizationName("ClarityTests");
-    QCoreApplication::setApplicationName("ClarityTests");
+    QCoreApplication::setApplicationName(program);
+    Clarity::IpcServer::serverName = "clarity-ipc-" + program;
     if (!keepSettings)
         QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).clear();
 }

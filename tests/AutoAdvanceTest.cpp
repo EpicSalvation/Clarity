@@ -12,6 +12,7 @@
 #include "TestSupport.h"
 
 #include "Control/ControlWindow.h"
+#include "Core/SettingsManager.h"
 #include "Core/AutoAdvanceTimer.h"
 #include "Core/IpcClient.h"
 #include "Core/IpcServer.h"
@@ -553,6 +554,7 @@ int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
     isolateStorage();
+    SettingsManager().setRemoteControlEnabled(false);
     AutoAdvanceTest test;
     return QTest::qExec(&test, argc, argv);
 }

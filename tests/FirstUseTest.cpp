@@ -147,8 +147,8 @@ private slots:
     {
         // Connecting works even then: the system accepts for it
         QLocalServer hanging;
-        QLocalServer::removeServer("clarity-ipc");
-        QVERIFY(hanging.listen("clarity-ipc"));
+        QLocalServer::removeServer(IpcServer::serverName);
+        QVERIFY(hanging.listen(IpcServer::serverName));
         QCOMPARE(startAgain(m_easter, 300), SingleInstance::Result::NoAnswer);
     }
 
@@ -194,7 +194,7 @@ private slots:
 
         // An output display connects
         QLocalSocket display;
-        display.connectToServer("clarity-ipc");
+        display.connectToServer(IpcServer::serverName);
         display.write("{\"type\":\"connect\",\"clientType\":\"output\"}\n");
         QTest::qWait(150);
 

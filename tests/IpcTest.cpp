@@ -59,8 +59,8 @@ class RawServer
 public:
     RawServer()
     {
-        QLocalServer::removeServer(IpcServer::SERVER_NAME);
-        if (!server.listen(IpcServer::SERVER_NAME))
+        QLocalServer::removeServer(IpcServer::serverName);
+        if (!server.listen(IpcServer::serverName))
             qFatal("Can't listen. Is Clarity running?");
     }
     void waitForClient()
@@ -198,7 +198,7 @@ private slots:
         QVERIFY(server.start());
         QSignalSpy received(&server, &IpcServer::messageReceived);
         QLocalSocket client;
-        client.connectToServer(IpcServer::SERVER_NAME);
+        client.connectToServer(IpcServer::serverName);
         QVERIFY(client.waitForConnected());
         for (const QByteArray& piece : pieces) {
             client.write(piece);
@@ -220,7 +220,7 @@ private slots:
 
         QLocalSocket runaway;
         QSignalSpy disconnected(&runaway, &QLocalSocket::disconnected);
-        runaway.connectToServer(IpcServer::SERVER_NAME);
+        runaway.connectToServer(IpcServer::serverName);
         QVERIFY(runaway.waitForConnected());
         runaway.write(QByteArray(65 * 1024 * 1024, 'A'));
         QTRY_COMPARE_WITH_TIMEOUT(disconnected.count(), 1, 30000);
@@ -270,7 +270,7 @@ private slots:
         QSignalSpy lost(&server, &IpcServer::clientLost);
         QSignalSpy disconnected(&server, &IpcServer::clientDisconnected);
         QLocalSocket client;
-        client.connectToServer(IpcServer::SERVER_NAME);
+        client.connectToServer(IpcServer::serverName);
         QVERIFY(client.waitForConnected());
         client.write(line({{"type", "connect"}, {"clientType", "output"}}) + goodbye);
         client.disconnectFromServer();

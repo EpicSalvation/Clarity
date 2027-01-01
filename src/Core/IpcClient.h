@@ -56,7 +56,6 @@ private:
     QTimer* m_reconnectTimer;
     bool m_stayConnected = false;   ///< Reconnect when the connection is lost
 
-    static const QString SERVER_NAME;
     static const int RECONNECT_INTERVAL_MS = 2000;
 
     // For a single message. Pictures are sent at full size, and the confidence
