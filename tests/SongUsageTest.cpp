@@ -70,8 +70,8 @@ public:
     }
     void setVisible(bool visible)
     {
-        display->sendMessage({{"type", "screenStatus"}, {"clientType", "output"},
-                              {"available", true}, {"visible", visible}});
+        sendAndWait(*display, window, {{"type", "screenStatus"}, {"clientType", "output"},
+                                       {"available", true}, {"visible", visible}});
         QTest::qWait(30);
     }
     void press(const char* slot)

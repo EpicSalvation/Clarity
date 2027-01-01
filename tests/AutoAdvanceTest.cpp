@@ -64,8 +64,13 @@ public:
     }
     void setVisible(bool visible)
     {
-        client.sendMessage({{"type", "screenStatus"}, {"clientType", client.clientType()},
-                            {"available", true}, {"visible", visible}});
+        QWidget* window = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets())
+            if (qobject_cast<ControlWindow*>(widget))
+                window = widget;
+        QVERIFY(window);
+        sendAndWait(client, *window, {{"type", "screenStatus"}, {"clientType", client.clientType()},
+                                     {"available", true}, {"visible", visible}});
         QTest::qWait(50);
     }
     /// The last countdown it was told about

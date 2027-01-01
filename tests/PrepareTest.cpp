@@ -236,8 +236,8 @@ public:
 
     void setOutputVisible(bool visible)
     {
-        output.sendMessage({{"type", "screenStatus"}, {"clientType", "output"},
-                            {"available", true}, {"visible", visible}});
+        sendAndWait(output, window, {{"type", "screenStatus"}, {"clientType", "output"},
+                                     {"available", true}, {"visible", visible}});
         QTest::qWait(30);
     }
 

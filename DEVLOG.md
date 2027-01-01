@@ -23,6 +23,7 @@ Adding a song is typing part of its title and pressing Enter. Dialogs no longer 
 ### Testing
 - New tests in `SettingsDialogTest`: picking with the keyboard, no match, options, managing, every scroll area at the smallest dialog size, effects.
 - Full suite, and screenshots in the dark and light theme.
+- A test failed on GitHub only: it gave the control window 30 ms to receive a message. `sendAndWait()` in `TestSupport.h` waits until it was received; three test programs use it.
 
 ### Issues/Blockers
 - Not tried with a real projector. New texts aren't translated.
