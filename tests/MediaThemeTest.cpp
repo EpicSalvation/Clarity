@@ -193,6 +193,7 @@ private slots:
     {
         wipeStorage();
         QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).clear();
+        SettingsManager().setRemoteControlEnabled(false);   // all would want the same port
         m_folder = new QTemporaryDir;
     }
     void cleanup() { delete m_folder; }

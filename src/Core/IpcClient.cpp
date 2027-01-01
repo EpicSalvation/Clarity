@@ -2,14 +2,13 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "IpcClient.h"
+#include "IpcServer.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDebug>
 
 namespace Clarity {
-
-const QString IpcClient::SERVER_NAME = QStringLiteral("clarity-ipc");
 
 IpcClient::IpcClient(const QString& clientType, QObject* parent)
     : QObject(parent)
@@ -50,7 +49,7 @@ void IpcClient::connectToServer()
     // If the control app isn't running yet, there is no disconnected() signal
     // to start this. Once connected, onConnected() stops it.
     m_reconnectTimer->start();
-    m_socket->connectToServer(SERVER_NAME);
+    m_socket->connectToServer(IpcServer::serverName);
 }
 
 void IpcClient::disconnectFromServer()
@@ -174,7 +173,7 @@ void IpcClient::attemptReconnect()
 
     // Only attempt if socket is fully disconnected (not mid-connection)
     if (m_socket->state() == QLocalSocket::UnconnectedState) {
-        m_socket->connectToServer(SERVER_NAME);
+        m_socket->connectToServer(IpcServer::serverName);
     }
 }
 

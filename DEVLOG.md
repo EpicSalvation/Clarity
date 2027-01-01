@@ -4,6 +4,34 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2027-01-01 - Tests Run at the Same Time
+
+### Summary
+The test programs no longer share anything, so they can run at the same time. The full suite takes 49 seconds instead of 266 on the development computer.
+
+### Work Completed
+- Each test program has its own storage, settings and name for the connection between the windows. Until now, 20 of 25 had to run one after the other.
+- On Windows, the tests used the same connection name as a real Clarity running on that computer. They don't any more.
+- Four test programs started the phone remote on its usual port. It is off there now.
+- `SettingsDialogTest` only passed if `ControlWindowDataSafetyTest` had run before and left a Bible next to the programs. It brings its own now, and the other one has its own folder.
+
+### Technical Decisions
+- `IpcServer::serverName` replaces two constants with the same value, in the server and in the client. Only the tests change it.
+- Linux and macOS still run most tests one after the other: Qt's test folder for the library files is the same for all programs there.
+- The longest tests start first (`COST`). The longest one takes 49 seconds, so more than 8 at once gains nothing.
+
+### Testing
+- Full suite on Windows: 4 at once (82 s), 8 at once (49 s, twice), 24 at once (48 s, twice).
+- Twice more with 8 at once on only 4 processors, as on GitHub (48 s).
+
+### Next Steps
+- Let a single slide of a timed group wait for the operator.
+
+### Commit(s)
+Branch: `claude/parallel-tests`
+
+---
+
 ## 2026-12-31 - Tests Run on GitHub
 
 ### Summary

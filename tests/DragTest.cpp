@@ -221,6 +221,7 @@ private slots:
     {
         wipeStorage();
         QSettings(QCoreApplication::organizationName(), QCoreApplication::applicationName()).clear();
+        SettingsManager().setRemoteControlEnabled(false);   // all would want the same port
     }
 
     // ---- Slide groups ------------------------------------------------------

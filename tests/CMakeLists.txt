@@ -17,6 +17,9 @@ add_executable(ControlWindowDataSafetyTest ControlWindowDataSafetyTest.cpp TestS
 target_link_libraries(ControlWindowDataSafetyTest PRIVATE ClarityControlForTests)
 target_compile_definitions(ControlWindowDataSafetyTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+# It installs a Bible next to itself, where other tests would find it
+set_target_properties(ControlWindowDataSafetyTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/datasafety")
 add_test(NAME ControlWindowDataSafety COMMAND ControlWindowDataSafetyTest)
 
 # Display processes crashing, closing, failing to start.
@@ -175,13 +178,25 @@ else()
     message(WARNING "Qt's private QtGui headers not found: skipping DisplayWindowTest")
 endif()
 
-# These share the same redirected storage folders, so they must not overlap.
+# The tests that take longest. COST makes CTest start them first, so that none of
+# them is left running alone at the end. A hanging test must not block the rest.
+set_tests_properties(AutoAdvance Prepare ScreenOverride ControlWindowDataSafety DisplayFailure
+    PROPERTIES COST 40)
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
     ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog PROPERTIES
-    RUN_SERIAL TRUE TIMEOUT 180
+    TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.
     ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
+
+# On Windows, each test program has its own storage (see TestSupport.h), so they
+# may overlap: ctest -j8. Elsewhere the library files of all programs are in the
+# same folder, whatever the program is called.
+if(NOT WIN32)
+    set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
+        ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog
+        PROPERTIES RUN_SERIAL TRUE)
+endif()
 
 # On Windows, Qt sends the output of a test to the debugger unless it runs in a
 # console. CTest doesn't count as one, so a failure would show no reason.

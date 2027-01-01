@@ -355,6 +355,14 @@ private:
         QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
         QVERIFY(bible.initialize(path));
     }
+    /// Gives the next control window a Bible
+    static void addBible()
+    {
+        const QString path = appDataDir() + "/data/bible.db";
+        QDir().mkpath(QFileInfo(path).path());
+        QVERIFY(QFile::copy(CLARITY_STOCK_BIBLE, path));
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    }
 
 private slots:
     void init()
@@ -735,6 +743,7 @@ private slots:
 
     void editedScriptureSurvivesAnotherReferencePosition()
     {
+        addBible();
         Service service;
         auto* passage = new ScriptureItem("John 3:16", "KJV", service.window.findChild<BibleDatabase*>());
         passage->setSettingsManager(service.settings);
@@ -758,6 +767,7 @@ private slots:
 
     void redLettersChangeAtOnce()
     {
+        addBible();
         Service service;
         auto* bible = service.window.findChild<BibleDatabase*>();
         QVERIFY(bible && bible->isValid());

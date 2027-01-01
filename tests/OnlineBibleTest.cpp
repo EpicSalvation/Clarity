@@ -314,6 +314,7 @@ private slots:
         SettingsManager settings;
         settings.setHasCompletedMainTour(true);
         settings.setAutoCheckForUpdates(false);
+        settings.setRemoteControlEnabled(false);
     }
 
     // === ESV: requests and replies ===

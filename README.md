@@ -189,8 +189,11 @@ The tests are built with the app (pass `-DCLARITY_BUILD_TESTS=OFF` to skip them)
 They use their own storage folders and never touch your real songs or settings.
 
 ```bash
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -j8
 ```
+
+`-j8` runs up to eight test programs at once, which takes under a minute instead of
+four and a half. Only Windows makes use of it; elsewhere most run one after the other.
 
 On Windows, add `-C Release` and make sure Qt's `bin` folder is on your `PATH`.
 

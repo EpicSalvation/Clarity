@@ -113,7 +113,11 @@ clarity/
   the library once, when there is no library file yet, and only read.
 - Use `markClean()` rather than setting `m_isDirty = false`; it also removes the
   crash-recovery copy.
-- Run `ctest --test-dir build --output-on-failure` after changing any of this.
+- Run `ctest --test-dir build --output-on-failure -j8` after changing any of this.
+
+### Tests
+- Test programs run at the same time. Call `isolateStorage()` first: it gives each its own storage, settings and IPC name. Turn the phone remote off or use a port of your own.
+- A test that puts files next to its executable needs its own `RUNTIME_OUTPUT_DIRECTORY`, or other tests find them.
 
 ### Error Handling
 - Never silently fail; log errors with `qWarning()` or `qCritical()`

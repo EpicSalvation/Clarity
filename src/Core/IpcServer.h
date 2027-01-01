@@ -22,7 +22,9 @@ class IpcServer : public QObject {
     Q_OBJECT
 
 public:
-    static const QString SERVER_NAME;   ///< Also used by SingleInstance
+    /// Where clients and a second Clarity find the control app. Only the tests
+    /// change it, so that they don't talk to each other or to a real Clarity.
+    static QString serverName;
 
     explicit IpcServer(QObject* parent = nullptr);
     ~IpcServer();
