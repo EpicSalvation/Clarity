@@ -129,9 +129,16 @@ add_executable(OnlineBibleTest OnlineBibleTest.cpp TestSupport.h)
 target_link_libraries(OnlineBibleTest PRIVATE ClarityControlForTests)
 add_test(NAME OnlineBible COMMAND OnlineBibleTest)
 
+# The server of the phone remote, its web page and the QR code. It stores
+# nothing, and uses a port of its own.
+find_package(Qt6 REQUIRED COMPONENTS Qml)
+add_executable(RemoteServerTest RemoteServerTest.cpp)
+target_link_libraries(RemoteServerTest PRIVATE ClarityCore Qt6::Qml Qt6::Test)
+add_test(NAME RemoteServer COMMAND RemoteServerTest)
+
 # These only write to folders of their own, so they may overlap. A damaged
 # file must not make an import run forever.
-set_tests_properties(SongImport BibleReference BibleImporter PROPERTIES
+set_tests_properties(SongImport BibleReference BibleImporter RemoteServer PROPERTIES
     TIMEOUT 60 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
 
 # Screens being unplugged and plugged back in. Needs Qt's internal QtGui headers

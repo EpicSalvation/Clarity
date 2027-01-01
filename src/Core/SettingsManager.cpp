@@ -209,7 +209,7 @@ quint16 SettingsManager::remoteControlPort() const
 
 void SettingsManager::setRemoteControlPort(quint16 port)
 {
-    if (port < 1024 || port > 65535) {
+    if (port < 1024 || port > 65534) {
         qWarning() << "SettingsManager: Invalid port number:" << port;
         return;
     }

@@ -181,6 +181,7 @@ private slots:
     // Remote control
     void onRemoteNavigation(const QString& action);
     void updateRemoteServer();
+    void startRemoteServer();
     void showQrCode();
 
     // Undo/redo

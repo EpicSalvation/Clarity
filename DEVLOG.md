@@ -4,6 +4,41 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Phone Remote Tests
+
+### Summary
+Tests of the phone remote's server, web page and QR code. The PIN lockout and the QR code work. But anyone on the Wi-Fi could freeze Clarity, and phones gave up reconnecting after one try. These and some smaller bugs are fixed.
+
+### Work Completed
+- **Freezing the program:** after data that isn't valid WebSocket, Qt takes each following bit for another error and starts a timer for it. 200 KB of garbage blocked the control window for 7 seconds, and a megabyte for much longer. No PIN was needed. The connection is now cut at the first error, and messages over 4 KB count as one.
+- **Reconnecting:** the page tried only once. If the Wi-Fi wasn't back within two seconds, it stayed disconnected until reloaded. Now it keeps trying.
+- **Scripture on the phone:** slides with the reference in a zone of its own were shown as "(No slide)".
+- **Places that stayed taken:** phones that left the Wi-Fi counted towards the limit of 16. They are pinged every 20 seconds now. Idle browser connections counted towards the limit of 32, and are closed after 10 seconds.
+- **Port in use:** the remote was missing without an explanation. The status bar says so now. Port 65535 can't be chosen anymore, because the next one is needed, too.
+- **Other websites** on the same port number could connect from a browser. The address has to match now as well.
+- **Translations** with an apostrophe would have broken the page's script. None does so far. "Incorrect PIN" and the lockout message are in the language of the page now.
+
+### Technical Decisions
+- **`RemoteServerTest`** needs only the core library, so it builds quickly and may run alongside other tests. The page's script runs in Qt's JavaScript engine with a stubbed browser.
+- **The QR code** is read by a decoder in the test, written from the specification. It was also checked once with an independent reader (ZXing), up to the largest size.
+
+### Testing
+- New `RemoteServerTest`, and additions to `RemoteSecurityTest`. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Not tried with a real phone.
+- The new texts aren't translated yet.
+- 16 connections from one device still block the remote for others.
+
+### Next Steps
+- Tests of media and themes.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - ESV and API.Bible Tests
 
 ### Summary

@@ -186,10 +186,7 @@ ControlWindow::ControlWindow(QWidget* parent)
         m_remoteServer->setPort(m_settingsManager->remoteControlPort());
         m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                m_settingsManager->remoteControlPin());
-        if (m_remoteServer->start()) {
-            qDebug() << "Remote control server started at" << m_remoteServer->serverUrl();
-            m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
-        }
+        startRemoteServer();
     }
 
     // Connect remote server signals
@@ -233,30 +230,24 @@ ControlWindow::ControlWindow(QWidget* parent)
                 m_remoteServer->setPort(newPort);
                 m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                        m_settingsManager->remoteControlPin());
-                if (m_remoteServer->start()) {
-                    qDebug() << "Remote control server started at" << m_remoteServer->serverUrl();
-                    m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
-                }
+                startRemoteServer();
             } else if (currentPort != newPort) {
                 // Port changed - restart on new port
                 m_remoteServer->stop();
                 m_remoteServer->setPort(newPort);
                 m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                        m_settingsManager->remoteControlPin());
-                if (m_remoteServer->start()) {
-                    qDebug() << "Remote control server restarted at" << m_remoteServer->serverUrl();
-                    m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
-                }
+                startRemoteServer();
             } else {
                 // Just update PIN settings
                 m_remoteServer->setPin(m_settingsManager->remoteControlPinEnabled(),
                                        m_settingsManager->remoteControlPin());
             }
-        } else if (isRunning) {
+        } else {
             // Stop the server
-            m_remoteServer->stop();
-            m_remoteStatusLabel->setText("");
-            qDebug() << "Remote control server stopped";
+            if (isRunning)
+                m_remoteServer->stop();
+            m_remoteStatusLabel->setText("");   // or a message that it couldn't start
         }
     });
 
@@ -4300,6 +4291,17 @@ void ControlWindow::onRemoteNavigation(const QString& action)
     }
 }
 
+void ControlWindow::startRemoteServer()
+{
+    if (m_remoteServer->start()) {
+        m_remoteStatusLabel->setText(tr("Remote: %1").arg(m_remoteServer->serverUrl()));
+    } else {
+        // Most likely another program has the port
+        m_remoteStatusLabel->setText(tr("Remote: port %1 can't be used. Choose another one in the settings.")
+                                         .arg(m_remoteServer->port()));
+    }
+}
+
 void ControlWindow::updateRemoteServer()
 {
     if (!m_remoteServer->isRunning()) {
@@ -4314,15 +4316,25 @@ void ControlWindow::updateRemoteServer()
     int currentIndex = pres->currentSlideIndex();
     int totalSlides = pres->slideCount();
 
+    // Template slides, such as scripture with its reference, have zones of text
+    const auto textOf = [](const Slide& slide) {
+        if (slide.slideTemplate() == SlideTemplate::Blank)
+            return slide.text();
+        QStringList texts;
+        for (const TextZone& zone : slide.textZones())
+            texts << zone.text;
+        texts.removeAll(QString());
+        return texts.join('\n');
+    };
     QString currentText;
     QString nextText;
 
     if (currentIndex >= 0 && currentIndex < totalSlides) {
-        currentText = pres->getSlide(currentIndex).text();
+        currentText = textOf(pres->getSlide(currentIndex));
     }
 
     if (currentIndex + 1 < totalSlides) {
-        nextText = pres->getSlide(currentIndex + 1).text();
+        nextText = textOf(pres->getSlide(currentIndex + 1));
     }
 
     m_remoteServer->broadcastSlideUpdate(currentIndex, totalSlides, currentText, nextText);

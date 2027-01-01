@@ -513,7 +513,7 @@ void SettingsDialog::createRemoteControlPage()
 
     // Port setting
     m_remoteControlPortSpinBox = new QSpinBox(remoteGroup);
-    m_remoteControlPortSpinBox->setRange(1024, 65535);
+    m_remoteControlPortSpinBox->setRange(1024, 65534);   // the next one is used, too
     m_remoteControlPortSpinBox->setValue(8080);
     remoteLayout->addRow(tr("Port:"), m_remoteControlPortSpinBox);
 
