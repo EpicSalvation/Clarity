@@ -29,6 +29,7 @@
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QSignalSpy>
@@ -422,12 +423,14 @@ private slots:
         QCOMPARE(service.groupTime(1), 9);
     }
 
-    void groupTimeIsInTheSlideMenu()
+    void groupTimeIsInTheEditMenu()
     {
         Service service({});
-        for (QAction* action : service.window.findChildren<QAction*>())
-            if (action->text().remove('&') == "Set Auto-Advance for Group...")
-                return;
+        for (QMenu* menu : service.window.findChildren<QMenu*>())
+            if (menu->title().remove('&') == "Auto-Advance")
+                for (QAction* action : menu->actions())
+                    if (action->text().remove('&') == "For Whole Item...")
+                        return;
         QFAIL("not found");
     }
 

@@ -30,7 +30,7 @@ SongLibraryDialog::SongLibraryDialog(SongLibrary* library, QWidget* parent)
     , m_backgroundColor(QColor("#1e3a8a"))
     , m_textColor(QColor("#ffffff"))
     , m_fontFamily("Arial")
-    , m_fontSize(48)
+    , m_fontSize(DEFAULT_FONT_SIZE)
     , m_dropOverlay(nullptr)
 {
     setupUI();
@@ -225,7 +225,7 @@ void SongLibraryDialog::setupUI()
     optionsLayout->addWidget(new QLabel("Font size:"));
     m_fontSizeSpinBox = new QSpinBox(this);
     m_fontSizeSpinBox->setRange(12, 144);
-    m_fontSizeSpinBox->setValue(48);
+    m_fontSizeSpinBox->setValue(DEFAULT_FONT_SIZE);
     m_fontSizeSpinBox->setSuffix(" pt");
     optionsLayout->addWidget(m_fontSizeSpinBox);
 

@@ -100,7 +100,7 @@ void SlideEditorDialog::setupToolbar(QVBoxLayout* mainLayout)
     // Font size
     m_fontSizeSpinBox = new QSpinBox(this);
     m_fontSizeSpinBox->setRange(12, 144);
-    m_fontSizeSpinBox->setValue(48);
+    m_fontSizeSpinBox->setValue(DEFAULT_FONT_SIZE);
     m_fontSizeSpinBox->setSuffix(tr(" pt"));
     m_fontSizeSpinBox->setFixedWidth(80);
     installWheelFilter(m_fontSizeSpinBox);

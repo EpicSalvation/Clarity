@@ -53,6 +53,14 @@ public:
                           const RenderOptions& options = RenderOptions());
 
     /**
+     * @brief The largest text size at which nothing runs off these slides
+     *
+     * The output doesn't shrink long text. Tries @p largest first and goes down
+     * to @p smallest, which is also the answer if even that is too large.
+     */
+    static int fittingFontSize(const QList<Slide>& slides, int largest, int smallest);
+
+    /**
      * @brief Set the global video thumbnail generator
      *
      * Must be called before rendering slides with video backgrounds.

@@ -4,6 +4,41 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2027-01-01 - UI Refresh, Step 2: Toolbar, Menus, Playlist, Right Panel, Text Size
+
+### Summary
+The commands of the main window can be found without training: buttons with names, four menus instead of six, and right-clicking. New slides have larger text.
+
+### Work Completed
+- **Toolbar**: Add Song, Add Scripture and Add Slide, with names. Layouts, slide groups and imports are in the menu of Add Slide.
+- **Menus**: File, Edit, View, Help. Themes and auto-advance are submenus of Edit, and the right-click menu of a slide has the same ones. Removing ESV text is in the settings, next to the number of verses.
+- **Playlist**: its width can be changed and is kept, icons show what an item is, long names are shortened. Right-click to move, theme or remove an item. The four small buttons are gone.
+- **Right panel**: what is on screen and what comes next. Black is a button; white, hide text and hide background are under More, which then says what is hidden. Timer buttons only show with a confidence monitor.
+- **Text size 72 for new slides** (was 48). Songs and passages that don't fit at 72 get smaller text, but never below 48.
+
+### Technical Decisions
+- The constructors and the fallback for files stay at 48. A saved song without a style of its own has no size in the file and would have changed.
+- The output doesn't shrink text, so the size is chosen when something is added (`SlidePreviewRenderer::fittingFontSize()`).
+- Built-in themes no longer change the text size when applied. They all set 48 and would have undone the new default. Themes of the user still set it.
+- The "next" preview shows what the Next command would show, also after the live slide was deleted and while the screen is black.
+- The confidence monitor preview is gone. It repeated the two slides in a smaller size.
+
+### Testing
+- New `MainWindowTest`: each shortcut exists exactly once, playlist, right panel, text size, and that saved presentations keep their size.
+- Full suite: 27 of 27. Screenshots in the dark and light theme.
+
+### Issues/Blockers
+- Scripture with a built-in theme chosen in the settings still has that theme's size (44 to 48).
+- Not tried with a real projector. The new texts aren't translated yet.
+
+### Next Steps
+- Step 3: dialogs and slide editor.
+
+### Commit(s)
+Branch: `claude/ui-refresh-step2`
+
+---
+
 ## 2027-01-01 - UI Refresh, Step 1: Go Live, Colors, Thumbnails
 
 ### Summary

@@ -110,6 +110,13 @@ add_test(NAME SlidePreview COMMAND SlidePreviewTest)
 set_tests_properties(SlidePreview PROPERTIES
     TIMEOUT 180 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
 
+# Toolbar, menus, playlist and right panel, and the text size of new slides.
+add_executable(MainWindowTest MainWindowTest.cpp TestSupport.h)
+target_link_libraries(MainWindowTest PRIVATE ClarityControlForTests)
+add_test(NAME MainWindow COMMAND MainWindowTest)
+set_tests_properties(MainWindow PROPERTIES
+    TIMEOUT 180 ENVIRONMENT "MALLOC_PERTURB_=165;QT_QPA_PLATFORM=offscreen")
+
 # The report of song uses and its exports.
 add_executable(CcliReportTest CcliReportTest.cpp TestSupport.h)
 target_link_libraries(CcliReportTest PRIVATE ClarityControlForTests)

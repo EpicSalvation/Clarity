@@ -78,18 +78,12 @@ ControlWindow::ControlWindow(QWidget* parent)
     , m_addSlideToGroupBtn(nullptr)
     , m_mainSplitter(nullptr)
     , m_toggleMediaDrawerAction(nullptr)
-    , m_addSlideButton(nullptr)
-    , m_deleteSlideButton(nullptr)
-    , m_moveUpButton(nullptr)
-    , m_moveDownButton(nullptr)
     , m_statusLabel(nullptr)
     , m_saveAction(nullptr)
     , m_saveAsAction(nullptr)
     , m_closeAction(nullptr)
     , m_editMenu(nullptr)
-    , m_slideMenu(nullptr)
     , m_viewMenu(nullptr)
-    , m_formatMenu(nullptr)
     , m_presentationModel(new PresentationModel(this))
     , m_itemListModel(new ItemListModel(this))
     , m_slideFilterProxy(new SlideFilterProxyModel(this))
@@ -396,37 +390,30 @@ void ControlWindow::setupUI()
     fileMenu->addSeparator();
     fileMenu->addAction(tr("E&xit"), QKeySequence::Quit, this, &QWidget::close);
 
-    // Edit menu (Undo/Redo)
+    // Edit menu
     m_editMenu = menuBar->addMenu(tr("&Edit"));
     m_undoAction = m_editMenu->addAction(tr("&Undo"), QKeySequence::Undo, this, &ControlWindow::onUndo);
     m_redoAction = m_editMenu->addAction(tr("&Redo"), QKeySequence::Redo, this, &ControlWindow::onRedo);
     m_undoAction->setEnabled(false);
     m_redoAction->setEnabled(false);
+    m_editMenu->addSeparator();
+    m_editSlideAction = m_editMenu->addAction(tr("&Edit Slide..."), QKeySequence("Ctrl+E"), this, &ControlWindow::onEditSlide);
+    m_deleteSlideAction = m_editMenu->addAction(tr("&Delete Slide..."), QKeySequence::Delete, this, &ControlWindow::onDeleteSlide);
+    m_editMenu->addSeparator();
 
-    // Slide menu
-    m_slideMenu = menuBar->addMenu(tr("&Slide"));
-    m_slideMenu->addAction(tr("&Add Slide"), QKeySequence("Ctrl+Shift+N"), this, &ControlWindow::onAddSlide);
-    m_slideMenu->addAction(tr("&Edit Slide"), QKeySequence("Ctrl+E"), this, &ControlWindow::onEditSlide);
-    m_slideMenu->addAction(tr("&Delete Slide"), QKeySequence::Delete, this, &ControlWindow::onDeleteSlide);
-    m_slideMenu->addSeparator();
-    m_slideMenu->addAction(tr("Insert &Scripture..."), QKeySequence("Ctrl+B"), this, &ControlWindow::onInsertScripture);
-    m_slideMenu->addAction(tr("Insert S&ong..."), QKeySequence("Ctrl+L"), this, &ControlWindow::onInsertSong);
-    m_slideMenu->addAction(tr("Insert Slide &Group..."), QKeySequence("Ctrl+G"), this, &ControlWindow::onInsertSlideGroup);
-    m_slideMenu->addSeparator();
-    m_slideMenu->addAction(tr("Import &PowerPoint..."), QKeySequence("Ctrl+Shift+P"),
-                         this, &ControlWindow::onImportPowerPoint);
-    m_slideMenu->addAction(tr("Import Slide &Images..."), QKeySequence("Ctrl+Shift+I"),
-                         this, &ControlWindow::onImportSlideImages);
-    m_slideMenu->addSeparator();
-    m_slideMenu->addAction(tr("Purge ESV &Cache..."), this, &ControlWindow::onPurgeEsvCache);
-    m_slideMenu->addSeparator();
-    m_slideMenu->addAction(tr("Apply &Theme..."), QKeySequence("Ctrl+T"), this, &ControlWindow::onApplyTheme);
-    m_slideMenu->addAction(tr("Apply Theme to Current Slide..."), this, &ControlWindow::onApplyThemeToSlide);
-    m_slideMenu->addAction(tr("Apply Theme to &Group..."), QKeySequence("Ctrl+Shift+T"), this, &ControlWindow::onApplyThemeToGroup);
-    m_slideMenu->addAction(tr("Clone &Format to Group"), QKeySequence("Ctrl+Shift+F"), this, &ControlWindow::onCloneFormatToGroup);
-    m_slideMenu->addSeparator();
-    m_slideMenu->addAction(tr("Set Auto-Advance..."), this, &ControlWindow::onSetSlideAutoAdvance);
-    m_slideMenu->addAction(tr("Set Auto-Advance for Group..."), this, &ControlWindow::onSetGroupAutoAdvance);
+    // These two are also in the right-click menu of the slides. Sharing them
+    // keeps each shortcut on one action; on two it would do nothing.
+    m_themeMenu = m_editMenu->addMenu(tr("&Theme"));
+    m_themeMenu->addAction(tr("&Apply Theme..."), QKeySequence("Ctrl+T"), this, &ControlWindow::onApplyTheme);
+    m_themeMenu->addAction(tr("Apply Theme to This &Slide..."), this, &ControlWindow::onApplyThemeToSlide);
+    m_themeMenu->addAction(tr("Apply Theme to Whole &Item..."), QKeySequence("Ctrl+Shift+T"), this, &ControlWindow::onApplyThemeToGroup);
+    m_themeMenu->addAction(tr("&Copy This Slide's Look to Whole Item"), QKeySequence("Ctrl+Shift+F"), this, &ControlWindow::onCloneFormatToGroup);
+    m_themeMenu->addSeparator();
+    m_themeMenu->addAction(tr("&Manage Themes..."), this, &ControlWindow::onManageThemes);
+
+    m_autoAdvanceMenu = m_editMenu->addMenu(tr("&Auto-Advance"));
+    m_autoAdvanceMenu->addAction(tr("For This &Slide..."), this, &ControlWindow::onSetSlideAutoAdvance);
+    m_autoAdvanceMenu->addAction(tr("For Whole &Item..."), this, &ControlWindow::onSetGroupAutoAdvance);
 
     // View menu
     m_viewMenu = menuBar->addMenu(tr("&View"));
@@ -434,10 +421,6 @@ void ControlWindow::setupUI()
                                                      this, &ControlWindow::toggleMediaDrawer);
     m_toggleMediaDrawerAction->setCheckable(true);
     m_toggleMediaDrawerAction->setChecked(false);
-
-    // Format menu (for theme management)
-    m_formatMenu = menuBar->addMenu(tr("F&ormat"));
-    m_formatMenu->addAction(tr("&Manage Themes..."), this, &ControlWindow::onManageThemes);
 
     // Help menu
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
@@ -468,68 +451,58 @@ void ControlWindow::setupUI()
 
     setMenuBar(menuBar);
 
-    // Quick-access insert toolbar — one large icon-only button per insert type.
-    // Buttons are disabled until a presentation is open (see updateMenuStates).
+    // Everything that can be added. Disabled until a presentation is open (see
+    // updateMenuStates).
     m_insertToolBar = new QToolBar(tr("Insert"), this);
     m_insertToolBar->setObjectName("insertToolBar");
-    m_insertToolBar->setIconSize(QSize(40, 40));
+    m_insertToolBar->setIconSize(QSize(20, 20));
     m_insertToolBar->setMovable(false);
     m_insertToolBar->setFloatable(false);
-    m_insertToolBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_insertToolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_insertToolBar->toggleViewAction()->setVisible(false);   // the only way to these commands
     addToolBar(Qt::TopToolBarArea, m_insertToolBar);
 
-    // Slide group
-    QAction* tbSlideGroup = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-slide-group.svg"),
-        tr("Insert Slide Group (Ctrl+G)"));
-    connect(tbSlideGroup, &QAction::triggered, this, &ControlWindow::onInsertSlideGroup);
-    m_insertActions.append(tbSlideGroup);
+    const auto insertAction = [this](const QString& icon, const QString& text, const QKeySequence& shortcut,
+                                     auto slot) {
+        auto* action = new QAction(AppStyle::themedIcon(":/icons/" + icon + ".svg"), text, this);
+        action->setShortcut(shortcut);
+        action->setIconText(" " + text);   // or the button has no space between the two
+        connect(action, &QAction::triggered, this, slot);
+        addAction(action);   // a shortcut needs a widget that is always there
+        m_insertActions.append(action);
+        return action;
+    };
+    const auto templateAction = [&](const QString& icon, const QString& text, SlideTemplate tmpl) {
+        return insertAction(icon, text, {}, [this, tmpl] { addSlideWithTemplate(tmpl); });
+    };
 
-    m_insertToolBar->addSeparator();
+    QAction* song = insertAction("toolbar-song", tr("Add Song"), QKeySequence("Ctrl+L"), &ControlWindow::onInsertSong);
+    song->setToolTip(tr("Add a song from your library (Ctrl+L)"));
+    m_insertToolBar->addAction(song);
+    QAction* scripture = insertAction("toolbar-scripture", tr("Add Scripture"), QKeySequence("Ctrl+B"), &ControlWindow::onInsertScripture);
+    scripture->setToolTip(tr("Add a Bible passage (Ctrl+B)"));
+    m_insertToolBar->addAction(scripture);
 
-    // Slide templates — each opens the editor pre-configured with that layout
-    QAction* tbBlank = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-slide-blank.svg"),
-        tr("Add Blank Slide"));
-    connect(tbBlank, &QAction::triggered, this,
-            [this]() { addSlideWithTemplate(SlideTemplate::Blank); });
-    m_insertActions.append(tbBlank);
-
-    QAction* tbTitle = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-slide-title.svg"),
-        tr("Add Title Slide"));
-    connect(tbTitle, &QAction::triggered, this,
-            [this]() { addSlideWithTemplate(SlideTemplate::Title); });
-    m_insertActions.append(tbTitle);
-
-    QAction* tbTitleBody = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-slide-title-body.svg"),
-        tr("Add Title + Body Slide"));
-    connect(tbTitleBody, &QAction::triggered, this,
-            [this]() { addSlideWithTemplate(SlideTemplate::TitleBody); });
-    m_insertActions.append(tbTitleBody);
-
-    QAction* tbScriptureSlide = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-slide-scripture.svg"),
-        tr("Add Scripture Slide"));
-    connect(tbScriptureSlide, &QAction::triggered, this,
-            [this]() { addSlideWithTemplate(SlideTemplate::Scripture); });
-    m_insertActions.append(tbScriptureSlide);
-
-    m_insertToolBar->addSeparator();
-
-    // Content from library
-    QAction* tbSong = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-song.svg"),
-        tr("Insert Song (Ctrl+L)"));
-    connect(tbSong, &QAction::triggered, this, &ControlWindow::onInsertSong);
-    m_insertActions.append(tbSong);
-
-    QAction* tbScripture = m_insertToolBar->addAction(
-        AppStyle::themedIcon(":/icons/toolbar-scripture.svg"),
-        tr("Insert Scripture (Ctrl+B)"));
-    connect(tbScripture, &QAction::triggered, this, &ControlWindow::onInsertScripture);
-    m_insertActions.append(tbScripture);
+    QMenu* slideMenu = new QMenu(this);
+    slideMenu->setObjectName("addSlideMenu");
+    slideMenu->addAction(insertAction("toolbar-slide-blank", tr("&Text Slide..."), QKeySequence("Ctrl+Shift+N"), &ControlWindow::onAddSlide));
+    slideMenu->addAction(templateAction("toolbar-slide-title", tr("T&itle..."), SlideTemplate::Title));
+    slideMenu->addAction(templateAction("toolbar-slide-title-body", tr("Title and &Body..."), SlideTemplate::TitleBody));
+    slideMenu->addAction(templateAction("toolbar-slide-scripture", tr("&Verse and Reference..."), SlideTemplate::Scripture));
+    slideMenu->addSeparator();
+    slideMenu->addAction(insertAction("toolbar-slide-group", tr("Slide &Group..."), QKeySequence("Ctrl+G"), &ControlWindow::onInsertSlideGroup));
+    slideMenu->addSeparator();
+    slideMenu->addAction(insertAction("import", tr("Import &PowerPoint..."), QKeySequence("Ctrl+Shift+P"), &ControlWindow::onImportPowerPoint));
+    slideMenu->addAction(insertAction("import", tr("Import Slide I&mages..."), QKeySequence("Ctrl+Shift+I"), &ControlWindow::onImportSlideImages));
+    m_addSlideMenuButton = new QToolButton(this);
+    m_addSlideMenuButton->setObjectName("addSlideMenuButton");
+    m_addSlideMenuButton->setIcon(AppStyle::themedIcon(":/icons/toolbar-slide-blank.svg"));
+    m_addSlideMenuButton->setText(" " + tr("Add Slide"));
+    m_addSlideMenuButton->setToolTip(tr("Add a slide or a group of slides, or import them"));
+    m_addSlideMenuButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_addSlideMenuButton->setPopupMode(QToolButton::InstantPopup);
+    m_addSlideMenuButton->setMenu(slideMenu);
+    m_insertToolBar->addWidget(m_addSlideMenuButton);
 
     // Spacer to push Settings to the right
     QWidget* toolbarSpacer = new QWidget(this);
@@ -554,9 +527,12 @@ void ControlWindow::setupUI()
     m_settingsAction->setToolTip(tr("Open Settings"));
     connect(m_settingsAction, &QAction::triggered, this, &ControlWindow::onSettings);
 
-    // Disable insert actions until a presentation is open; Settings stays enabled
-    for (QAction* action : qAsConst(m_insertActions))
-        action->setEnabled(false);
+    auto* settingsButton = qobject_cast<QToolButton*>(m_insertToolBar->widgetForAction(m_settingsAction));
+    settingsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+
+    // Space and the arrow keys change slides
+    for (QToolButton* button : m_insertToolBar->findChildren<QToolButton*>())
+        button->setFocusPolicy(Qt::NoFocus);
 
     // Stacked widget: page 0 = startup, page 1 = editing
     m_stackedWidget = new QStackedWidget(this);
@@ -593,13 +569,7 @@ void ControlWindow::setupUI()
     contentLayout->setContentsMargins(8, 8, 8, 8);
     contentLayout->setSpacing(8);
 
-    // Left panel: Item list with add/remove/reorder buttons at the bottom
-    QWidget* leftPanel = new QWidget(this);
-    leftPanel->setFixedWidth(180);
-    QVBoxLayout* leftLayout = new QVBoxLayout(leftPanel);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(2);
-
+    // Left: the playlist
     m_slideListView = new QListView(this);
     m_slideListView->setObjectName("playlistView");
     m_slideListView->setModel(m_itemListModel);
@@ -609,55 +579,14 @@ void ControlWindow::setupUI()
     m_slideListView->setDropIndicatorShown(true);
     m_slideListView->setDragDropMode(QAbstractItemView::InternalMove);
     m_slideListView->setDefaultDropAction(Qt::MoveAction);
+    m_slideListView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_slideListView->setMinimumWidth(SettingsManager::MIN_PLAYLIST_WIDTH);
+    m_slideListView->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_slideListView, &QListView::customContextMenuRequested, this, &ControlWindow::onPlaylistContextMenu);
     connect(m_slideListView, &QListView::clicked, this, &ControlWindow::onItemClicked);
     connect(m_slideListView, &QListView::doubleClicked, this, &ControlWindow::onItemDoubleClicked);
     m_playlistDelegate = new PlaylistDelegate(this);
     m_slideListView->setItemDelegate(m_playlistDelegate);
-    leftLayout->addWidget(m_slideListView);
-
-    // Compact playlist buttons (+, -, up, down)
-    QHBoxLayout* playlistButtonLayout = new QHBoxLayout();
-    playlistButtonLayout->setContentsMargins(0, 0, 0, 0);
-    playlistButtonLayout->setSpacing(2);
-
-    m_addSlideButton = new QPushButton(this);
-    m_deleteSlideButton = new QPushButton(this);
-    m_moveUpButton = new QPushButton(this);
-    m_moveDownButton = new QPushButton(this);
-
-    // Icon-only compact buttons
-    const QSize iconSz(14, 14);
-    m_addSlideButton->setIcon(AppStyle::themedIcon(":/icons/add.svg"));
-    m_addSlideButton->setIconSize(iconSz);
-    m_deleteSlideButton->setIcon(AppStyle::themedIcon(":/icons/remove.svg"));
-    m_deleteSlideButton->setIconSize(iconSz);
-    m_moveUpButton->setIcon(AppStyle::themedIcon(":/icons/arrow-up.svg"));
-    m_moveUpButton->setIconSize(iconSz);
-    m_moveDownButton->setIcon(AppStyle::themedIcon(":/icons/arrow-down.svg"));
-    m_moveDownButton->setIconSize(iconSz);
-
-    for (QPushButton* btn : {m_addSlideButton, m_deleteSlideButton, m_moveUpButton, m_moveDownButton}) {
-        btn->setFixedSize(36, 28);
-    }
-    m_addSlideButton->setToolTip(tr("Add slide (Ctrl+Shift+N)"));
-    m_deleteSlideButton->setToolTip(tr("Delete slide (Delete)"));
-    m_moveUpButton->setToolTip(tr("Move slide up (Ctrl+Up)"));
-    m_moveDownButton->setToolTip(tr("Move slide down (Ctrl+Down)"));
-
-    connect(m_addSlideButton, &QPushButton::clicked, this, &ControlWindow::onAddSlide);
-    connect(m_deleteSlideButton, &QPushButton::clicked, this, &ControlWindow::onDeleteSlide);
-    connect(m_moveUpButton, &QPushButton::clicked, this, &ControlWindow::onMoveSlideUp);
-    connect(m_moveDownButton, &QPushButton::clicked, this, &ControlWindow::onMoveSlideDown);
-
-    playlistButtonLayout->addWidget(m_addSlideButton);
-    playlistButtonLayout->addWidget(m_deleteSlideButton);
-    playlistButtonLayout->addStretch();
-    playlistButtonLayout->addWidget(m_moveUpButton);
-    playlistButtonLayout->addWidget(m_moveDownButton);
-
-    leftLayout->addLayout(playlistButtonLayout);
-    contentLayout->addWidget(leftPanel);
-
     // Center panel: Slide grid view (custom subclass for insert-between drag-and-drop)
     // objectName enables the recessed "canvas" styling in the theme stylesheets
     m_slideGridView = new SlideGridView(this);
@@ -713,7 +642,7 @@ void ControlWindow::setupUI()
     m_addSlideToGroupBtn = new QPushButton(this);
     // An icon, because the button is too small for text with the style's padding
     m_addSlideToGroupBtn->setIcon(AppStyle::themedIcon(":/icons/add.svg"));
-    m_addSlideToGroupBtn->setIconSize(iconSz);
+    m_addSlideToGroupBtn->setIconSize(QSize(14, 14));
     m_addSlideToGroupBtn->setToolTip(tr("Add slide to group"));
     m_addSlideToGroupBtn->setFixedSize(28, 24);
     m_addSlideToGroupBtn->setVisible(false);
@@ -750,11 +679,28 @@ void ControlWindow::setupUI()
     gridPanelLayout->addSpacing(6);
     gridPanelLayout->addWidget(m_previewSizeSlider, 0, Qt::AlignRight);
 
-    contentLayout->addWidget(gridPanel, 1);  // Grid panel takes remaining space
+    m_playlistSplitter = new QSplitter(Qt::Horizontal, this);
+    m_playlistSplitter->setObjectName("playlistSplitter");
+    m_playlistSplitter->setHandleWidth(8);
+    m_playlistSplitter->setChildrenCollapsible(false);
+    m_playlistSplitter->addWidget(m_slideListView);
+    m_playlistSplitter->addWidget(gridPanel);
+    m_playlistSplitter->setStretchFactor(0, 0);   // a larger window is for the slides
+    m_playlistSplitter->setStretchFactor(1, 1);
+    const int playlistWidth = m_settingsManager->playlistWidth();
+    m_playlistSplitter->setSizes({playlistWidth, qMax(1, width() - playlistWidth)});
+    // Saved when the dragging has ended; each save writes the settings file
+    auto* savePlaylistWidth = new QTimer(this);
+    savePlaylistWidth->setSingleShot(true);
+    savePlaylistWidth->setInterval(300);
+    connect(savePlaylistWidth, &QTimer::timeout, this, [this] {
+        m_settingsManager->setPlaylistWidth(m_playlistSplitter->sizes().first());
+    });
+    connect(m_playlistSplitter, &QSplitter::splitterMoved, savePlaylistWidth, qOverload<>(&QTimer::start));
+    contentLayout->addWidget(m_playlistSplitter, 1);
 
     // Right panel: Live preview
     m_livePreviewPanel = new LivePreviewPanel(this);
-    m_livePreviewPanel->setSettingsManager(m_settingsManager);
     m_livePreviewPanel->setRedLetterColor(m_settingsManager->redLetterColor());
     contentLayout->addWidget(m_livePreviewPanel);
 
@@ -808,7 +754,7 @@ void ControlWindow::setupUI()
 
     // Connect live preview double-click signals to toggle output/confidence displays
     connect(m_livePreviewPanel, &LivePreviewPanel::outputDoubleClicked, this, &ControlWindow::toggleOutputDisplay);
-    connect(m_livePreviewPanel, &LivePreviewPanel::confidenceDoubleClicked, this, &ControlWindow::toggleConfidenceMonitor);
+    connect(m_livePreviewPanel, &LivePreviewPanel::confidenceClicked, this, &ControlWindow::toggleConfidenceMonitor);
 
     // Connect NDI button
     connect(m_livePreviewPanel, &LivePreviewPanel::ndiClicked, this, &ControlWindow::toggleNdiOutput);
@@ -1065,12 +1011,11 @@ void ControlWindow::updateMenuStates()
     m_saveAsAction->setEnabled(hasPresentation);
     m_closeAction->setEnabled(hasPresentation);
     m_editMenu->setEnabled(hasPresentation);
-    m_slideMenu->setEnabled(hasPresentation);
     m_viewMenu->setEnabled(hasPresentation);
-    m_formatMenu->setEnabled(hasPresentation);
     // Enable/disable individual insert actions; m_settingsAction is always enabled
-    for (QAction* action : qAsConst(m_insertActions))
+    for (QAction* action : std::as_const(m_insertActions))
         action->setEnabled(hasPresentation);
+    m_addSlideMenuButton->setEnabled(hasPresentation);
     updateGoLiveButton();
 }
 
@@ -1161,6 +1106,7 @@ void ControlWindow::refreshLive()
     if (!m_hasPresentation || !presentation) return;
     m_refreshTimer->stop();
     updateUI();
+    updateNextPreview();   // also while the screen is black
 
     if (presentation->currentSlideRemoved()) {
         // Don't show the slide that took its place: nobody has asked for it.
@@ -1182,7 +1128,6 @@ void ControlWindow::refreshLive()
     }
 
     if (!m_isBlackout) {   // which also blanks the previews and the confidence monitor
-        updateLivePreview();
         m_livePreviewPanel->setOutputSlide(liveSlide());
         // The next slide may have changed although the live one didn't
         sendToConfidence();
@@ -1243,6 +1188,31 @@ int ControlWindow::newItemIndex() const
     return viewed >= 0 ? viewed + 1 : presentation->itemCount();
 }
 
+int ControlWindow::textSizeForNewItem() const
+{
+    // The same as in what is being viewed, so that a presentation stays uniform
+    Presentation* presentation = m_presentationModel->presentation();
+    const int size = presentation->slideAt(presentation->viewedSlideIndex()).fontSize();
+    PresentationItem* item = presentation->itemAt(presentation->viewedItemIndex());
+    // ...unless that is only smaller because it is long
+    const bool generated = item && item->type() != PresentationItem::CustomSlideItemType
+        && item->type() != PresentationItem::SlideGroupItemType;
+    if (generated && size == SlidePreviewRenderer::fittingFontSize(
+                                 item->cachedSlides(), DEFAULT_FONT_SIZE, SMALLEST_FITTED_SIZE))
+        return DEFAULT_FONT_SIZE;
+    return size;
+}
+
+void ControlWindow::setNewItemStyle(PresentationItem* item, SlideStyle style)
+{
+    item->setItemStyle(style);
+    if (style.fontSize != DEFAULT_FONT_SIZE) return;   // the user's choice
+    style.fontSize = SlidePreviewRenderer::fittingFontSize(item->cachedSlides(), DEFAULT_FONT_SIZE,
+                                                           SMALLEST_FITTED_SIZE);
+    if (style.fontSize != DEFAULT_FONT_SIZE)
+        item->setItemStyle(style);
+}
+
 void ControlWindow::backToLive()
 {
     Presentation* presentation = m_presentationModel->presentation();
@@ -1271,7 +1241,8 @@ void ControlWindow::showLive()
     presentation->gotoSlide(presentation->currentSlideIndex());   // chosen now, if it wasn't
     rememberLiveSlide();
 
-    updateLivePreview();
+    m_livePreviewPanel->setOutputSlide(liveSlide());
+    updateNextPreview();
     sendToOutputs(outputMessage(liveSlide()));
 
     // Send the enhanced version (next slide, position, notes) to confidence monitors
@@ -1319,18 +1290,14 @@ void ControlWindow::trackSongUsage()
         qWarning() << "The use of song" << songId << "could not be saved";
 }
 
-void ControlWindow::updateLivePreview()
+void ControlWindow::updateNextPreview()
 {
     Presentation* presentation = m_presentationModel->presentation();
-    const int currentIndex = presentation->currentSlideIndex();
-    const int totalSlides = presentation->slideCount();
-
-    Slide nextSlide;
-    if (currentIndex < totalSlides - 1) {
-        nextSlide = presentation->resolvedSlideAt(currentIndex + 1);
-    }
-    m_livePreviewPanel->setSlides(m_liveSlide, nextSlide,
-                                  currentIndex, totalSlides);
+    // The same slide that the Next command would show
+    const int current = presentation->currentSlideIndex();
+    const int next = presentation->currentSlideRemoved() ? current : current + 1;
+    m_livePreviewPanel->setNextSlide(next < presentation->totalSlideCount()
+        ? std::optional(presentation->resolvedSlideAt(next)) : std::nullopt);
 }
 
 QJsonObject ControlWindow::liveOutputMessage() const
@@ -1449,8 +1416,7 @@ void ControlWindow::onClearOutput()
     // Stop auto-advance timer when output is cleared
     m_autoAdvanceTimer->stop();
 
-    // Clear the live preview panel
-    m_livePreviewPanel->clearAll();
+    m_livePreviewPanel->clearOutput();
 
     // Send clear command to displays
     QJsonObject message;
@@ -1544,6 +1510,12 @@ void ControlWindow::onSettings()
     dialog.setBibleDatabase(m_bibleDatabase);
     dialog.setThemeManager(m_themeManager);
     dialog.setSongLibrary(m_songLibrary);
+    dialog.setCanPurgeEsv(m_hasPresentation);
+    connect(&dialog, &SettingsDialog::purgeEsvRequested, this, [this, &dialog] {
+        onPurgeEsvCache();
+        countEsvVerses();
+        dialog.showEsvVerseCount();
+    });
 
     // What the text of slides depends on
     const auto slideSettings = [this] {
@@ -1869,6 +1841,7 @@ void ControlWindow::onAddSlide()
 {
     // Create a new slide with default values
     Slide newSlide;
+    newSlide.setFontSize(DEFAULT_FONT_SIZE);
     newSlide.setText("New Slide");
     newSlide.setBackgroundColor(QColor("#1e3a8a"));
     newSlide.setTextColor(QColor("#ffffff"));
@@ -1904,13 +1877,14 @@ void ControlWindow::addSlideWithTemplate(SlideTemplate tmpl)
     // When inserting into a group, seed the background/text from the group's
     // custom style (if any) so the new slide inherits the group's look.
     Slide newSlide;
+    newSlide.setFontSize(DEFAULT_FONT_SIZE);
     newSlide.setBackgroundColor(QColor("#1e3a8a"));
     newSlide.setTextColor(QColor("#ffffff"));
     if (currentGroup && currentGroup->hasCustomStyle())
         currentGroup->itemStyle().applyTo(newSlide);
     newSlide.setSlideTemplate(tmpl);
     if (tmpl != SlideTemplate::Blank)
-        newSlide.setTextZones(Slide::createTemplateZones(tmpl));
+        newSlide.setTextZones(Slide::newTemplateZones(tmpl));
 
     // Let the user fill in content before committing
     SlideEditorDialog dialog(m_settingsManager, m_mediaLibrary, m_thumbnailGenerator, this);
@@ -2115,56 +2089,17 @@ void ControlWindow::onMoveSlideDown()
 void ControlWindow::onSlideContextMenu(const QPoint& pos)
 {
     QModelIndex index = m_slideGridView->indexAt(pos);
+    if (!index.isValid()) return;
 
     QMenu contextMenu(this);
-
-    // Slide editing actions
-    QAction* editAction = contextMenu.addAction(tr("&Edit Slide"));
-    editAction->setShortcut(QKeySequence("Ctrl+E"));
-    connect(editAction, &QAction::triggered, this, &ControlWindow::onEditSlide);
-
-    QAction* deleteAction = contextMenu.addAction(tr("&Delete Slide"));
-    deleteAction->setShortcut(QKeySequence::Delete);
-    connect(deleteAction, &QAction::triggered, this, &ControlWindow::onDeleteSlide);
-
+    contextMenu.addAction(m_editSlideAction);
+    contextMenu.addAction(m_deleteSlideAction);
     contextMenu.addSeparator();
-
-    // Theme/formatting actions
-    QAction* applyThemeAction = contextMenu.addAction(tr("Apply &Theme..."));
-    applyThemeAction->setShortcut(QKeySequence("Ctrl+T"));
-    connect(applyThemeAction, &QAction::triggered, this, &ControlWindow::onApplyTheme);
-
-    QAction* applyThemeToSlideAction = contextMenu.addAction(tr("Apply Theme to Current Slide..."));
-    connect(applyThemeToSlideAction, &QAction::triggered, this, &ControlWindow::onApplyThemeToSlide);
-
-    QAction* applyThemeToGroupAction = contextMenu.addAction(tr("Apply Theme to &Group..."));
-    applyThemeToGroupAction->setShortcut(QKeySequence("Ctrl+Shift+T"));
-    connect(applyThemeToGroupAction, &QAction::triggered, this, &ControlWindow::onApplyThemeToGroup);
-
-    QAction* cloneFormatAction = contextMenu.addAction(tr("Clone &Format to Group"));
-    cloneFormatAction->setShortcut(QKeySequence("Ctrl+Shift+F"));
-    connect(cloneFormatAction, &QAction::triggered, this, &ControlWindow::onCloneFormatToGroup);
-
-    contextMenu.addSeparator();
-
-    QAction* autoAdvanceAction = contextMenu.addAction(tr("Set Auto-Advance..."));
-    connect(autoAdvanceAction, &QAction::triggered, this, &ControlWindow::onSetSlideAutoAdvance);
-
-    QAction* groupAutoAdvanceAction = contextMenu.addAction(tr("Set Auto-Advance for Group..."));
-    connect(groupAutoAdvanceAction, &QAction::triggered, this, &ControlWindow::onSetGroupAutoAdvance);
-
-    // Enable/disable actions based on whether a slide is selected
-    bool hasSelection = index.isValid();
-    editAction->setEnabled(hasSelection);
-    deleteAction->setEnabled(hasSelection);
-    applyThemeToSlideAction->setEnabled(hasSelection);
-    applyThemeToGroupAction->setEnabled(hasSelection);
-    cloneFormatAction->setEnabled(hasSelection);
-    autoAdvanceAction->setEnabled(hasSelection);
-    groupAutoAdvanceAction->setEnabled(hasSelection);
+    contextMenu.addMenu(m_themeMenu);
+    contextMenu.addMenu(m_autoAdvanceMenu);
 
     // Section operations for song slides
-    if (hasSelection) {
+    {
         int itemType = index.data(PresentationModel::ItemTypeRole).toInt();
         int groupIndex = index.data(PresentationModel::GroupIndexRole).toInt();
 
@@ -2204,10 +2139,52 @@ void ControlWindow::onSlideContextMenu(const QPoint& pos)
     }
 
     // The commands act on the selected slide. Selecting it doesn't show it.
-    if (hasSelection)
-        m_slideGridView->setCurrentIndex(index);
+    m_slideGridView->setCurrentIndex(index);
 
     contextMenu.exec(m_slideGridView->mapToGlobal(pos));
+}
+
+void ControlWindow::onPlaylistContextMenu(const QPoint& pos)
+{
+    const QModelIndex index = m_slideListView->indexAt(pos);
+    if (!index.isValid()) return;
+    onItemClicked(index);   // the commands act on the item being viewed
+
+    QMenu menu(this);
+    menu.setObjectName("playlistMenu");
+    QAction* up = menu.addAction(tr("Move &Up") + "\tCtrl+Up", this, &ControlWindow::onMoveSlideUp);
+    up->setEnabled(index.row() > 0);
+    QAction* down = menu.addAction(tr("Move &Down") + "\tCtrl+Down", this, &ControlWindow::onMoveSlideDown);
+    down->setEnabled(index.row() < m_itemListModel->rowCount() - 1);
+    menu.addSeparator();
+    menu.addAction(tr("Apply &Theme..."), this, &ControlWindow::onApplyThemeToGroup);
+    menu.addAction(tr("&Auto-Advance..."), this, &ControlWindow::onSetGroupAutoAdvance);
+    menu.addSeparator();
+    menu.addAction(tr("&Remove from Presentation..."), this, &ControlWindow::onRemoveItem);
+    menu.exec(m_slideListView->viewport()->mapToGlobal(pos));
+}
+
+void ControlWindow::onRemoveItem()
+{
+    Presentation* presentation = m_presentationModel->presentation();
+    if (!m_hasPresentation || !presentation) return;
+    const int index = presentation->viewedItemIndex();
+    PresentationItem* item = presentation->itemAt(index);
+    if (!item) return;
+
+    const bool live = !m_isBlackout && !presentation->currentSlideRemoved()
+        && m_itemListModel->itemIndexForSlide(presentation->currentSlideIndex()) == index;
+    QString question = tr("Remove \"%1\" from this presentation?").arg(item->displayName());
+    if (live)
+        question.prepend(tr("This is on screen now. The screen will go black.") + "\n\n");
+    if (item->type() == PresentationItem::SongItemType)
+        question += "\n\n" + tr("The song in your library will not change.");
+    if (QMessageBox::question(this, tr("Remove Item"), question, QMessageBox::Yes | QMessageBox::No)
+        != QMessageBox::Yes)
+        return;
+
+    saveUndoSnapshot(tr("Remove Item"));
+    m_presentationModel->removeItem(index);
 }
 
 void ControlWindow::onDuplicateSection()
@@ -2476,7 +2453,9 @@ void ControlWindow::newPresentation()
 
     // Create a new blank presentation
     Presentation* newPres = new Presentation("Untitled");
-    newPres->addSlide(Slide("New Slide", QColor("#1e3a8a"), QColor("#ffffff")));
+    Slide firstSlide("New Slide", QColor("#1e3a8a"), QColor("#ffffff"));
+    firstSlide.setFontSize(DEFAULT_FONT_SIZE);
+    newPres->addSlide(firstSlide);
 
     newPres->setSettingsManager(m_settingsManager);
     newPres->setThemeManager(m_themeManager);
@@ -2808,7 +2787,7 @@ void ControlWindow::onInsertScripture()
             currentSlide.backgroundColor(),
             currentSlide.textColor(),
             currentSlide.fontFamily(),
-            currentSlide.fontSize()
+            textSizeForNewItem()
         );
     }
 
@@ -2834,7 +2813,7 @@ void ControlWindow::onInsertScripture()
         scriptureItem->setOneVersePerSlide(page->oneVersePerSlide());
         scriptureItem->setIncludeVerseReferences(page->includeVerseReferences());
         scriptureItem->setIncludeHeaderSlide(true);
-        scriptureItem->setItemStyle(page->slideStyle());
+        setNewItemStyle(scriptureItem, page->slideStyle());
 
         m_presentationModel->insertItem(insertItemIndex, scriptureItem);
         qDebug() << "Inserted scripture item:" << scriptureItem->displayName();
@@ -2853,7 +2832,7 @@ void ControlWindow::onInsertScripture()
         esvItem->setIncludeVerseNumbers(page->includeVerseNumbers());
         esvItem->setIncludeVerseReferences(page->includeVerseReferences());
         esvItem->setIncludeHeaderSlide(true);
-        esvItem->setItemStyle(page->slideStyle());
+        setNewItemStyle(esvItem, page->slideStyle());
 
         m_presentationModel->insertItem(insertItemIndex, esvItem);
         qDebug() << "Inserted ESV scripture item:" << esvItem->displayName()
@@ -2873,7 +2852,7 @@ void ControlWindow::onInsertScripture()
         item->setIncludeVerseNumbers(page->includeVerseNumbers());
         item->setIncludeVerseReferences(page->includeVerseReferences());
         item->setIncludeHeaderSlide(true);
-        item->setItemStyle(page->slideStyle());
+        setNewItemStyle(item, page->slideStyle());
 
         m_presentationModel->insertItem(insertItemIndex, item);
         qDebug() << "Inserted API.bible scripture item:" << item->displayName()
@@ -2907,6 +2886,11 @@ void ControlWindow::onPurgeEsvCache()
         return;
     }
 
+    // This is a button in the settings
+    QWidget* dialogParent = QApplication::activeModalWidget();
+    if (!dialogParent)
+        dialogParent = this;
+
     // Count ESV items in the current presentation
     int esvItemCount = 0;
     int esvVerseCount = 0;
@@ -2922,12 +2906,12 @@ void ControlWindow::onPurgeEsvCache()
     }
 
     if (esvItemCount == 0) {
-        QMessageBox::information(this, tr("No ESV Content"),
+        QMessageBox::information(dialogParent, tr("No ESV Content"),
             tr("There are no ESV scripture items in the current presentation."));
         return;
     }
 
-    int ret = QMessageBox::question(this, tr("Purge ESV Cache"),
+    int ret = QMessageBox::question(dialogParent, tr("Purge ESV Cache"),
         tr("This will remove the cached text from %1 ESV scripture item(s) "
            "(%2 verses) in the current presentation.\n\n"
            "The items will remain in the presentation but will show placeholder text. "
@@ -2969,7 +2953,7 @@ void ControlWindow::onInsertSong()
             currentSlide.backgroundColor(),
             currentSlide.textColor(),
             currentSlide.fontFamily(),
-            currentSlide.fontSize()
+            textSizeForNewItem()
         );
     }
 
@@ -2993,8 +2977,7 @@ void ControlWindow::onInsertSong()
         songItem->setMaxLinesPerSlide(dialog.maxLinesPerSlide());
 
         // Apply custom style if set
-        SlideStyle style = dialog.slideStyle();
-        songItem->setItemStyle(style);
+        setNewItemStyle(songItem, dialog.slideStyle());
 
         // Calculate insertion position - after the item being viewed
         const int insertItemIndex = newItemIndex();
@@ -3019,6 +3002,7 @@ void ControlWindow::onInsertSlideGroup()
 
     // Create a slide group with one blank slide
     Slide blankSlide;
+    blankSlide.setFontSize(DEFAULT_FONT_SIZE);
     blankSlide.setText("");
     blankSlide.setBackgroundColor(QColor("#1e3a8a"));
     blankSlide.setTextColor(QColor("#ffffff"));
@@ -3060,6 +3044,7 @@ void ControlWindow::onImportSlideImages()
         QByteArray imageData = file.readAll();
 
         Slide slide;
+        slide.setFontSize(DEFAULT_FONT_SIZE);
         slide.setBackgroundType(Slide::Image);
         slide.setBackgroundImagePath(filePath);
         slide.setBackgroundImageData(imageData);
@@ -3237,6 +3222,7 @@ void ControlWindow::onImportPowerPoint()
         QByteArray imageData = file.readAll();
 
         Slide slide;
+        slide.setFontSize(DEFAULT_FONT_SIZE);
         slide.setBackgroundType(Slide::Image);
         slide.setBackgroundImagePath(fullPath);
         slide.setBackgroundImageData(imageData);
@@ -3286,6 +3272,7 @@ void ControlWindow::onAddSlideToGroup()
 
     // Create a default slide; apply the group's theme if one is set
     Slide newSlide;
+    newSlide.setFontSize(DEFAULT_FONT_SIZE);
     if (groupItem->hasCustomStyle()) {
         groupItem->itemStyle().applyTo(newSlide);
     }
@@ -3459,7 +3446,7 @@ void ControlWindow::onApplyTheme()
 
             for (int i = 0; i < slideCount; i++) {
                 Slide slide = presentation->getSlide(i);
-                theme.applyToSlide(slide);
+                theme.applyByUser(slide);
                 slide.setHasExplicitBackground(true);   // the theme's, not an inherited one
                 presentation->updateSlide(i, slide);
             }
@@ -3475,7 +3462,7 @@ void ControlWindow::onApplyTheme()
                 QModelIndex sourceIndex = m_slideFilterProxy->mapToSource(currentIndex);
                 int index = sourceIndex.isValid() ? sourceIndex.row() : currentIndex.row();
                 Slide slide = m_presentationModel->getSlide(index);
-                theme.applyToSlide(slide);
+                theme.applyByUser(slide);
                 slide.setHasExplicitBackground(true);
                 m_presentationModel->updateSlide(index, slide);
 
@@ -3515,7 +3502,9 @@ void ControlWindow::onApplyThemeToSlide()
 
         if (qobject_cast<SongItem*>(item) || qobject_cast<ScriptureItem*>(item)) {
             // Use per-slide style override so only this slide changes
-            item->setSlideStyleOverride(pos.slideInItem, theme.toSlideStyle());
+            SlideStyle style = theme.toSlideStyle();
+            style.fontSize = theme.textSizeOver(presentation->slideAt(flatIndex).fontSize());
+            item->setSlideStyleOverride(pos.slideInItem, style);
 
             QModelIndex idx = m_presentationModel->index(flatIndex, 0);
             emit m_presentationModel->dataChanged(idx, idx);
@@ -3525,7 +3514,7 @@ void ControlWindow::onApplyThemeToSlide()
         } else {
             // For CustomSlideItem and SlideGroupItem, we can update the individual slide
             Slide slide = m_presentationModel->getSlide(flatIndex);
-            theme.applyToSlide(slide);
+            theme.applyByUser(slide);
             slide.setHasExplicitBackground(true);   // the theme's, not an inherited one
             m_presentationModel->updateSlide(flatIndex, slide);
 
@@ -3571,7 +3560,7 @@ void ControlWindow::onApplyThemeToGroup()
             QList<Slide> slides = groupItem->slides();
             for (int i = 0; i < slides.count(); ++i) {
                 Slide slide = slides[i];
-                theme.applyToSlide(slide);
+                theme.applyByUser(slide);
                 slide.setHasExplicitBackground(true);
                 groupItem->updateSlide(i, slide);
             }
@@ -3579,7 +3568,9 @@ void ControlWindow::onApplyThemeToGroup()
             groupItem->invalidateSlideCache();
         } else {
             // For SongItem, ScriptureItem, and CustomSlideItem, use item-level styling
-            item->setItemStyle(theme.toSlideStyle());
+            SlideStyle style = theme.toSlideStyle();
+            style.fontSize = theme.textSizeOver(presentation->slideAt(flatIndex).fontSize());
+            item->setItemStyle(style);
         }
 
         // Emit dataChanged for all slides in this item
@@ -3999,7 +3990,6 @@ void ControlWindow::toggleScreenOverride(bool& override)
 
     // A blackout also blanks the confidence monitor; the others don't
     if (wasBlackout && hasSlides) {
-        updateLivePreview();
         m_lastConfidenceMessage = {};
         sendToConfidence();
     }
@@ -4178,13 +4168,13 @@ void ControlWindow::startMainTour()
     steps.append({
         m_insertToolBar,
         tr("Insert Toolbar"),
-        tr("Use these buttons to quickly add songs, scripture, slide groups, and individual slide templates to your presentation.")
+        tr("Add songs, scripture and slides to your presentation here. The menu of Add Slide also has slide groups and the import from PowerPoint.")
     });
 
     steps.append({
         m_slideListView,
         tr("Playlist"),
-        tr("Items you add — songs, scripture passages, and slide groups — appear in this list. Click an item to view its slides in the grid. This doesn't change what is on screen, so you can look ahead and prepare at any time.")
+        tr("Items you add — songs, scripture passages, and slide groups — appear in this list. Click an item to view its slides, drag it to change the order, or right-click it for more. Clicking doesn't change what is on screen, so you can look ahead and prepare at any time.")
     });
 
     steps.append({
@@ -4196,7 +4186,7 @@ void ControlWindow::startMainTour()
     steps.append({
         m_livePreviewPanel->outputPreviewWidget(),
         tr("Live Preview"),
-        tr("This preview shows exactly what is currently displayed on your output screen. It has a red border while the congregation can see it.")
+        tr("On top is what your output screen shows. It has a red border while the congregation can see it. Below it is the slide that comes next.")
     });
 
     steps.append({
@@ -4206,9 +4196,9 @@ void ControlWindow::startMainTour()
     });
 
     steps.append({
-        m_livePreviewPanel->outputGroupFrame(),
+        m_livePreviewPanel->screenControls(),
         tr("Screen Controls"),
-        tr("Blackout and Whiteout instantly blank the screen — handy between items. Clear Text and Clear BG let you independently hide just the text or just the background.")
+        tr("Black instantly blanks the screen — handy between items. Click it again to bring the slide back. More has a white screen and can hide just the text or just the background.")
     });
 
     steps.append({

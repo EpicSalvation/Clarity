@@ -61,6 +61,11 @@ public:
     static constexpr int MIN_PREVIEW_WIDTH = 160;
     static constexpr int MAX_PREVIEW_WIDTH = 640;
     static constexpr int DEFAULT_PREVIEW_WIDTH = 280;
+    static constexpr int MIN_PLAYLIST_WIDTH = 140;
+    static constexpr int MAX_PLAYLIST_WIDTH = 1000;
+    static constexpr int DEFAULT_PLAYLIST_WIDTH = 220;
+    int playlistWidth() const;
+    void setPlaylistWidth(int width);
     int slidePreviewWidth() const;   ///< Of the thumbnails in the slide grid
     void setSlidePreviewWidth(int width);
 

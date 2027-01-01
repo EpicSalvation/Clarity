@@ -147,7 +147,7 @@ void ThemeEditorDialog::setupUI()
 
     m_titleFontSizeSpinBox = new QSpinBox(scrollContent);
     m_titleFontSizeSpinBox->setRange(24, 120);
-    m_titleFontSizeSpinBox->setValue(72);
+    m_titleFontSizeSpinBox->setValue(96);
     m_titleFontSizeSpinBox->setSuffix(" pt");
     connect(m_titleFontSizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &ThemeEditorDialog::updatePreview);
     installWheelFilter(m_titleFontSizeSpinBox);
@@ -155,7 +155,7 @@ void ThemeEditorDialog::setupUI()
 
     m_bodyFontSizeSpinBox = new QSpinBox(scrollContent);
     m_bodyFontSizeSpinBox->setRange(12, 96);
-    m_bodyFontSizeSpinBox->setValue(48);
+    m_bodyFontSizeSpinBox->setValue(DEFAULT_FONT_SIZE);
     m_bodyFontSizeSpinBox->setSuffix(" pt");
     connect(m_bodyFontSizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &ThemeEditorDialog::updatePreview);
     installWheelFilter(m_bodyFontSizeSpinBox);

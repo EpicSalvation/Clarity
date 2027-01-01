@@ -41,6 +41,12 @@ public:
      */
     void clear();
 
+    /// At this height, a slide fills the whole width
+    static int heightForSlide(int width);
+
+    /// Shown instead of a slide
+    void setEmptyText(const QString& text) { m_emptyText = text; update(); }
+
     /**
      * @brief Check if a slide is currently being displayed
      */
@@ -100,6 +106,7 @@ private:
     void updateCachedPreview();
     QSize previewSize() const;   ///< The largest 16:9 area below the title
 
+    QString m_emptyText;
     QString m_title;             ///< Display title
     QString m_redLetterColor = "#cc0000";
     Slide m_currentSlide;        ///< Currently displayed slide

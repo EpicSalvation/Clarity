@@ -199,8 +199,6 @@ set(CLARITY_CONTROL_SOURCES
     src/Control/LivePreviewWidget.cpp
     src/Control/LivePreviewPanel.h
     src/Control/LivePreviewPanel.cpp
-    src/Control/ConfidencePreviewWidget.h
-    src/Control/ConfidencePreviewWidget.cpp
     src/Control/MediaLibraryDialog.h
     src/Control/MediaLibraryDialog.cpp
     src/Control/MediaDrawer.h

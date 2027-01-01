@@ -103,6 +103,37 @@ QRect SlidePreviewRenderer::textArea(const QRect& rect)
     return rect.adjusted(margin, 0, -margin, 0);
 }
 
+int SlidePreviewRenderer::fittingFontSize(const QList<Slide>& slides, int largest, int smallest)
+{
+    const QRect screen(0, 0, 1920, 1080);
+    const auto fits = [](const QString& text, const QString& family, int size, const QSize& space) {
+        QFont font(family);
+        font.setPixelSize(size);
+        const QRect unlimited(0, 0, space.width(), 1000000);
+        const QSize needed =
+            QFontMetrics(font).boundingRect(unlimited, Qt::AlignHCenter | Qt::TextWordWrap, text).size();
+        return needed.width() <= space.width() && needed.height() <= space.height();
+    };
+    const auto allFit = [&](int size) {
+        for (const Slide& slide : slides) {
+            // Not quite to the edges
+            const QSize space(textArea(screen).width(), screen.height() * 9 / 10);
+            if (!slide.hasTextZones() && !fits(slide.text(), slide.fontFamily(), size, space))
+                return false;
+            for (const TextZone& zone : slide.textZones()) {
+                // Only the body has the size of the slide
+                const QSize zoneSpace(qRound(zone.width * screen.width()), qRound(zone.height * screen.height()));
+                if (zone.id == "body" && !fits(zone.text, zone.fontFamily, size, zoneSpace))
+                    return false;
+            }
+        }
+        return true;
+    };
+    for (int size = largest; size > smallest; size -= 4)
+        if (allFit(size)) return size;
+    return smallest;
+}
+
 void SlidePreviewRenderer::drawBackground(QPainter& painter, const Slide& slide, const QRect& rect)
 {
     painter.fillRect(rect, slide.backgroundColor());

@@ -426,6 +426,7 @@ private slots:
         SURVIVES(remoteControlPin, setRemoteControlPin, QString("0042"))
         SURVIVES(showAllSlidesInGrid, setShowAllSlidesInGrid, true)
         SURVIVES(slidePreviewWidth, setSlidePreviewWidth, 400)
+        SURVIVES(playlistWidth, setPlaylistWidth, 300)
         SURVIVES(language, setLanguage, QString("es"))
         SURVIVES(preferredBibleTranslation, setPreferredBibleTranslation, QString("WEB"))
         SURVIVES(rememberLastBibleTranslation, setRememberLastBibleTranslation, false)
@@ -496,6 +497,9 @@ private slots:
         row("RemoteControl/Port", 65535, port, 8080);
         row("RemoteControl/Port", 65536 + 2000, port, 8080);
         const Get width = [](const auto& s) { return s.slidePreviewWidth(); };
+        const Get playlist = [](const auto& s) { return s.playlistWidth(); };
+        row("UI/PlaylistWidth", "x", playlist, 220);
+        row("UI/PlaylistWidth", 5, playlist, 220);
         row("UI/SlidePreviewWidth", "x", width, 280);
         row("UI/SlidePreviewWidth", 5, width, 280);
         row("UI/SlidePreviewWidth", 9999, width, 280);

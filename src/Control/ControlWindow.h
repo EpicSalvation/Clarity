@@ -41,6 +41,7 @@
 #include <QLabel>
 #include <QShortcut>
 #include <QToolBar>
+#include <QToolButton>
 #include <QMap>
 #include <QTimer>
 
@@ -106,6 +107,8 @@ private slots:
     void onAddSlide();
     void onEditSlide();
     void onDeleteSlide();
+    void onPlaylistContextMenu(const QPoint& pos);
+    void onRemoveItem();   ///< The whole item being viewed
     void onMoveSlideUp();
     void onMoveSlideDown();
     void onSlideContextMenu(const QPoint& pos);
@@ -220,9 +223,13 @@ private:
     // What the operator is looking at
     void showItem(int itemIndex);          ///< In the grid, not on screen
     int newItemIndex() const;              ///< Where to insert
+    int textSizeForNewItem() const;
+    /// With smaller text if it wouldn't fit on the slides otherwise
+    static void setNewItemStyle(PresentationItem* item, SlideStyle style);
+    static constexpr int SMALLEST_FITTED_SIZE = 48;   ///< The only size in older versions
 
     void sendCurrentStateTo(const QString& clientType);
-    void updateLivePreview();
+    void updateNextPreview();
     bool explainAutomaticSlide(int flatIndex);   ///< True (and tells the user) if it can't be changed
     QString liveWarning(int flatIndex) const;    ///< Empty unless deleting this removes the live slide
     QString deleteQuestion(int flatIndex) const; ///< Names exactly what deleting this slide removes
@@ -285,10 +292,8 @@ private:
     QPushButton* m_backToLiveButton;         ///< Shown while looking at another item
     QSplitter* m_mainSplitter;               ///< Vertical splitter for content + drawer
     QAction* m_toggleMediaDrawerAction;      ///< View menu toggle action
-    QPushButton* m_addSlideButton;
-    QPushButton* m_deleteSlideButton;
-    QPushButton* m_moveUpButton;
-    QPushButton* m_moveDownButton;
+    QToolButton* m_addSlideMenuButton = nullptr;
+    QSplitter* m_playlistSplitter = nullptr; ///< Between the playlist and the slides
     QLabel* m_statusLabel;
 
     // Menu/action pointers for state management
@@ -296,9 +301,11 @@ private:
     QAction* m_saveAsAction;
     QAction* m_closeAction;
     QMenu* m_editMenu;
-    QMenu* m_slideMenu;
     QMenu* m_viewMenu;
-    QMenu* m_formatMenu;
+    QMenu* m_themeMenu = nullptr;         ///< In the Edit menu and for right-clicked slides
+    QMenu* m_autoAdvanceMenu = nullptr;   ///< The same
+    QAction* m_editSlideAction = nullptr;
+    QAction* m_deleteSlideAction = nullptr;
 
     // Data
     PresentationModel* m_presentationModel;

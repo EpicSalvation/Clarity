@@ -24,7 +24,7 @@ ApiBibleScriptureDialog::ApiBibleScriptureDialog(ApiBibleClient* client, Setting
     , m_backgroundColor(QColor("#1e3a8a"))
     , m_textColor(QColor("#ffffff"))
     , m_fontFamily("Arial")
-    , m_fontSize(48)
+    , m_fontSize(DEFAULT_FONT_SIZE)
 {
     setupUI();
     populateThemes();
@@ -208,7 +208,7 @@ void ApiBibleScriptureDialog::setupUI()
     optionsRow2->addWidget(new QLabel(tr("Font size:")));
     m_fontSizeSpinBox = new QSpinBox(this);
     m_fontSizeSpinBox->setRange(12, 144);
-    m_fontSizeSpinBox->setValue(48);
+    m_fontSizeSpinBox->setValue(DEFAULT_FONT_SIZE);
     m_fontSizeSpinBox->setSuffix(tr(" pt"));
     optionsRow2->addWidget(m_fontSizeSpinBox);
 
@@ -275,7 +275,7 @@ void ApiBibleScriptureDialog::applyTheme(const Theme& theme)
         : theme.gradientStartColor();
     m_textColor = theme.textColor();
     m_fontFamily = theme.fontFamily();
-    m_fontSize = theme.bodyFontSize();
+    m_fontSize = theme.textSizeOver(m_fontSizeSpinBox->value());
     m_fontSizeSpinBox->setValue(m_fontSize);
 
     QString styleSheet = QString(

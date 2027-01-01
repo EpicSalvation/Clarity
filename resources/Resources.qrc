@@ -15,6 +15,7 @@
         <file alias="icons/remove.svg">icons/remove.svg</file>
         <file alias="icons/arrow-up.svg">icons/arrow-up.svg</file>
         <file alias="icons/arrow-down.svg">icons/arrow-down.svg</file>
+        <file alias="icons/import.svg">icons/import.svg</file>
         <file alias="icons/play.svg">icons/play.svg</file>
         <file alias="icons/pause.svg">icons/pause.svg</file>
         <file alias="icons/stop.svg">icons/stop.svg</file>

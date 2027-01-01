@@ -798,7 +798,7 @@ void SlideCanvasWidget::setSlideTemplate(SlideTemplate tmpl)
     if (tmpl != SlideTemplate::Blank) {
         bool refAtBottom = (tmpl == SlideTemplate::Scripture && m_settings
                             && m_settings->scriptureReferencePosition() == "bottom");
-        auto zones = Slide::createTemplateZones(tmpl, refAtBottom);
+        auto zones = Slide::newTemplateZones(tmpl, refAtBottom);
         m_slide.setTextZones(zones);
     } else {
         m_slide.setTextZones({});

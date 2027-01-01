@@ -112,6 +112,17 @@ void SettingsDialog::setSongLibrary(SongLibrary* library)
     m_songLibrary = library;
 }
 
+void SettingsDialog::setCanPurgeEsv(bool can)
+{
+    m_purgeEsvButton->setEnabled(can);
+}
+
+void SettingsDialog::showEsvVerseCount()
+{
+    m_esvCacheStatusLabel->setText(tr("%1 / %2 verses in this presentation")
+                                       .arg(m_settingsManager->esvCachedVerseCount()).arg(500));
+}
+
 SettingsDialog::~SettingsDialog()
 {
 }
@@ -700,6 +711,12 @@ void SettingsDialog::createBiblePage()
     m_esvCacheStatusLabel->setStyleSheet(AppStyle::helpLabelStyle());
     esvLayout->addRow(tr("Cache:"), m_esvCacheStatusLabel);
 
+    m_purgeEsvButton = new QPushButton(tr("Remove ESV Text from This Presentation..."), esvGroup);
+    m_purgeEsvButton->setObjectName("purgeEsvButton");
+    m_purgeEsvButton->setEnabled(false);
+    connect(m_purgeEsvButton, &QPushButton::clicked, this, &SettingsDialog::purgeEsvRequested);
+    esvLayout->addRow(QString(), m_purgeEsvButton);
+
     QLabel* esvHelpLabel = new QLabel(
         tr("To use the ESV (English Standard Version) translation, you need an API key from "
            "api.esv.org. Create a free account and request an API key.\n\n"
@@ -995,8 +1012,7 @@ void SettingsDialog::loadSettings()
 
     // Load ESV API settings
     m_esvApiKeyEdit->setText(m_settingsManager->esvApiKey());
-    int cachedVerses = m_settingsManager->esvCachedVerseCount();
-    m_esvCacheStatusLabel->setText(tr("%1 / %2 verses in this presentation").arg(cachedVerses).arg(500));
+    showEsvVerseCount();
 
     // Load API.bible settings
     m_apiBibleApiKeyEdit->setText(m_settingsManager->apiBibleApiKey());
