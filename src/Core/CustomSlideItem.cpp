@@ -63,6 +63,7 @@ QList<Slide> CustomSlideItem::generateSlides() const
     // Apply custom style if set
     if (m_hasCustomStyle) {
         m_itemStyle.applyTo(slide);
+        slide.setHasExplicitBackground(true);   // the style's, not an inherited one
     }
 
     slides.append(slide);
@@ -71,7 +72,11 @@ QList<Slide> CustomSlideItem::generateSlides() const
 
 void CustomSlideItem::setSlide(const Slide& slide)
 {
+    // The new slide was made from the styled one, so the style is part of it.
+    // Applied again, it would undo the changes.
     m_slide = slide;
+    m_hasCustomStyle = false;
+    m_perSlideStyles.clear();
     invalidateSlideCache();
     emit itemChanged();
 }

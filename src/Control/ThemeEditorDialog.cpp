@@ -63,7 +63,7 @@ ThemeEditorDialog::ThemeEditorDialog(SettingsManager* settings, const Theme& the
     , m_okButton(nullptr)
     , m_cancelButton(nullptr)
     , m_isNewTheme(false)
-    , m_originalName(theme.name())
+    , m_original(theme)
     , m_backgroundColor(theme.backgroundColor())
     , m_textColor(theme.textColor())
     , m_accentColor(theme.accentColor())
@@ -255,7 +255,9 @@ void ThemeEditorDialog::loadTheme(const Theme& theme)
     m_gradientEditor->setRadialCenterY(theme.radialCenterY());
     m_gradientEditor->setRadialRadius(theme.radialRadius());
 
-    // Typography
+    // Typography. A font that isn't installed here must not be replaced.
+    if (m_fontFamilyCombo->findText(theme.fontFamily()) < 0)
+        m_fontFamilyCombo->addItem(theme.fontFamily());
     m_fontFamilyCombo->setCurrentText(theme.fontFamily());
     m_titleFontSizeSpinBox->setValue(theme.titleFontSize());
     m_bodyFontSizeSpinBox->setValue(theme.bodyFontSize());
@@ -273,7 +275,7 @@ void ThemeEditorDialog::loadTheme(const Theme& theme)
 
 Theme ThemeEditorDialog::theme() const
 {
-    Theme theme;
+    Theme theme = m_original;
 
     theme.setName(m_nameEdit->text().trimmed());
     theme.setDescription(m_descriptionEdit->toPlainText().trimmed());
@@ -290,18 +292,15 @@ Theme ThemeEditorDialog::theme() const
     theme.setBodyFontSize(m_bodyFontSizeSpinBox->value());
 
     // Background type
-    int typeIndex = m_backgroundTypeCombo->currentIndex();
-    if (typeIndex == 1) {
-        theme.setBackgroundType(Slide::Gradient);
-        theme.setGradientStops(m_gradientEditor->gradientStops());
-        theme.setGradientType(m_gradientEditor->gradientType());
-        theme.setGradientAngle(m_gradientEditor->gradientAngle());
-        theme.setRadialCenterX(m_gradientEditor->radialCenterX());
-        theme.setRadialCenterY(m_gradientEditor->radialCenterY());
-        theme.setRadialRadius(m_gradientEditor->radialRadius());
-    } else {
-        theme.setBackgroundType(Slide::SolidColor);
-    }
+    theme.setBackgroundType(m_backgroundTypeCombo->currentIndex() == 1 ? Slide::Gradient
+                                                                       : Slide::SolidColor);
+    // Also if not in use, for when the type is changed back
+    theme.setGradientStops(m_gradientEditor->gradientStops());
+    theme.setGradientType(m_gradientEditor->gradientType());
+    theme.setGradientAngle(m_gradientEditor->gradientAngle());
+    theme.setRadialCenterX(m_gradientEditor->radialCenterX());
+    theme.setRadialCenterY(m_gradientEditor->radialCenterY());
+    theme.setRadialRadius(m_gradientEditor->radialRadius());
 
     return theme;
 }
@@ -417,6 +416,12 @@ void ThemeEditorDialog::validateAndAccept()
 
     if (name.isEmpty()) {
         QMessageBox::warning(this, "Invalid Name", "Please enter a theme name.");
+        m_nameEdit->setFocus();
+        return;
+    }
+    if (m_takenNames.contains(name)) {
+        QMessageBox::warning(this, "Duplicate Name",
+            "A theme with this name already exists. Please choose a different name.");
         m_nameEdit->setFocus();
         return;
     }

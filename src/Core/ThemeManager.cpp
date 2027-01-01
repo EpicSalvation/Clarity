@@ -536,6 +536,12 @@ void ThemeManager::loadCustomThemes()
     for (const QJsonValue& value : themesArray) {
         Theme theme = Theme::fromJson(value.toObject());
         theme.setBuiltIn(false);  // Ensure loaded themes are not marked built-in
+
+        // Themes are found by name. An update can add a built-in theme with the
+        // name of a custom one, which would then be out of reach.
+        const QString name = theme.name();
+        for (int number = 2; hasTheme(theme.name()); ++number)
+            theme.setName(QString("%1 (%2)").arg(name).arg(number));
         m_customThemes.append(theme);
     }
 

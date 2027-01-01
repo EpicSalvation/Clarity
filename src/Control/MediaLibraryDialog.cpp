@@ -360,11 +360,13 @@ void MediaLibraryDialog::onDeleteClicked()
         return;
     }
 
+    // Slides contain their pictures, but only the path of a video
+    const QString effect = m_mediaType == MediaLibrary::Video
+        ? "Slides that use this video will lose their background, also in saved presentations."
+        : "This will not affect slides that are already using this file.";
     QMessageBox::StandardButton reply = QMessageBox::question(this,
         "Delete Media",
-        QString("Are you sure you want to delete '%1' from the library?\n\n"
-                "This will not affect slides that are already using this file.")
-            .arg(filename),
+        QString("Are you sure you want to delete '%1' from the library?\n\n%2").arg(filename, effect),
         QMessageBox::Yes | QMessageBox::No,
         QMessageBox::No);
 

@@ -216,14 +216,14 @@ Theme Theme::fromJson(const QJsonObject& json)
     theme.m_isBuiltIn = json["isBuiltIn"].toBool(false);
 
     // Colors
-    theme.m_backgroundColor = QColor(json["backgroundColor"].toString("#1e3a8a"));
-    theme.m_textColor = QColor(json["textColor"].toString("#ffffff"));
-    theme.m_accentColor = QColor(json["accentColor"].toString("#fbbf24"));
+    theme.m_backgroundColor = colorFromJson(json["backgroundColor"], "#1e3a8a");
+    theme.m_textColor = colorFromJson(json["textColor"], "#ffffff");
+    theme.m_accentColor = colorFromJson(json["accentColor"], "#fbbf24");
 
     // Typography
     theme.m_fontFamily = json["fontFamily"].toString("Arial");
-    theme.m_titleFontSize = json["titleFontSize"].toInt(72);
-    theme.m_bodyFontSize = json["bodyFontSize"].toInt(48);
+    theme.m_titleFontSize = fontSizeFromJson(json["titleFontSize"], 72);
+    theme.m_bodyFontSize = fontSizeFromJson(json["bodyFontSize"]);
 
     // Background type
     QString typeStr = json["backgroundType"].toString("solidColor");
@@ -242,7 +242,7 @@ Theme Theme::fromJson(const QJsonObject& json)
         for (const auto& val : stopsArray) {
             QJsonObject stopObj = val.toObject();
             double pos = stopObj["position"].toDouble(0.0);
-            QColor col = QColor(stopObj["color"].toString("#000000"));
+            QColor col = colorFromJson(stopObj["color"], "#000000");
             theme.m_gradientStops.append(GradientStop(pos, col));
         }
         std::sort(theme.m_gradientStops.begin(), theme.m_gradientStops.end(),
@@ -251,8 +251,8 @@ Theme Theme::fromJson(const QJsonObject& json)
             theme.m_gradientStops.append(GradientStop(1.0, QColor("#60a5fa")));
         }
     } else {
-        QColor startCol = QColor(json["gradientStartColor"].toString("#1e3a8a"));
-        QColor endCol = QColor(json["gradientEndColor"].toString("#60a5fa"));
+        QColor startCol = colorFromJson(json["gradientStartColor"], "#1e3a8a");
+        QColor endCol = colorFromJson(json["gradientEndColor"], "#60a5fa");
         theme.m_gradientStops = {GradientStop(0.0, startCol), GradientStop(1.0, endCol)};
     }
     QString gtStr = json["gradientType"].toString("linear");
@@ -271,7 +271,7 @@ Theme Theme::fromJson(const QJsonObject& json)
 
     // Drop shadow
     theme.m_dropShadowEnabled = json["dropShadowEnabled"].toBool(true);
-    theme.m_dropShadowColor = QColor(json["dropShadowColor"].toString("#000000"));
+    theme.m_dropShadowColor = colorFromJson(json["dropShadowColor"], "#000000");
     theme.m_dropShadowOffsetX = json["dropShadowOffsetX"].toInt(2);
     theme.m_dropShadowOffsetY = json["dropShadowOffsetY"].toInt(2);
     theme.m_dropShadowBlur = json["dropShadowBlur"].toInt(4);

@@ -17,7 +17,7 @@ namespace Clarity {
 QColor colorFromJson(const QJsonValue& value, const char* fallback);
 
 /// The default size if @p value is missing or not a usable size
-int fontSizeFromJson(const QJsonValue& value);
+int fontSizeFromJson(const QJsonValue& value, int fallback = 48);
 
 /**
  * @brief A single color stop in a gradient (position + color)

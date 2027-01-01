@@ -4,6 +4,51 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Media and Theme Tests
+
+### Summary
+Tests of the media library, the theme list, the theme editor and applying themes. They found a picture being swapped for a similar one, themes losing settings when edited, and themes that had no effect or undid later edits.
+
+### Work Completed
+**Media**
+- **Wrong picture:** a file counted as already in the library if its size and first 64 KB matched another one. Uncompressed pictures with the same color along one edge do, so the other picture was used. The whole files are compared now.
+- **Library on a new computer:** the index has absolute paths. After copying the library or renaming the user's folder it was empty, and the next import made that final. Files are now also looked for in the library's own folder.
+- **Deleting:** copies of write-protected files couldn't be deleted, nor entries whose file was already gone.
+- **Deleting a video** promised not to affect slides that use it. Slides contain their pictures, but only the path of a video, so the question now says that they lose their background.
+- A video added as an image by mistake couldn't be added as a video anymore.
+- Another video of the same name as a deleted one kept the old thumbnail until a restart.
+
+**Themes**
+- **Editing or duplicating a theme** reset its text shadow, replaced a font that isn't installed, and dropped the gradient if a solid color was in use.
+- **A name that is taken** closed the editor, and everything entered was gone. The editor stays open now.
+- **Themes of the same name:** if an update adds a built-in theme with the name of a custom one, the custom one was out of reach. It gets a number when loaded.
+- **Renaming the theme chosen for scripture** in the settings made scripture use the first theme in the list. The setting follows now.
+- **Editing that theme** reached the screen only with some later, unrelated change.
+- **No effect:** applying a theme to a slide or group that takes its background from the slide before it left that background in place.
+- **Undone edits:** after applying a theme to a single slide with "Apply Theme to Group", later edits of its look had no effect.
+- Unreadable colors in `themes.json` became black, and font sizes of 0 were used. Both are replaced now, as in slides.
+
+### Technical Decisions
+- `MediaLibrary::fingerprint()` is unchanged, because saved presentations contain it. Only adding to the library compares whole files. It does so only for files of the same size.
+- `CustomSlideItem::setSlide()` drops the item's style, because the slide it receives already contains it.
+
+### Testing
+- New `MediaThemeTest` with the real dialogs. The tests of the bugs failed before the fixes.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Deleting a video doesn't check whether the open presentation uses it; it only warns.
+- Deleting the theme chosen for scripture still switches scripture to the first theme in the list, without a warning.
+- A saved presentation finds a moved video by size and first 64 KB only.
+
+### Next Steps
+- Tests of dragging.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Phone Remote Tests
 
 ### Summary

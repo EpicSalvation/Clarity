@@ -93,7 +93,7 @@ public:
      * @param sourcePath Original source path to check
      * @return Library path if exists, empty string if not
      */
-    QString findExistingMedia(const QString& sourcePath) const;
+    QString findExistingMedia(const QString& sourcePath, MediaType type) const;
 
     /**
      * @brief Get the library directory path

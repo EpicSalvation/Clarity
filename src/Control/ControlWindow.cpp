@@ -3458,6 +3458,7 @@ void ControlWindow::onApplyThemeToSlide()
             // For CustomSlideItem and SlideGroupItem, we can update the individual slide
             Slide slide = m_presentationModel->getSlide(flatIndex);
             theme.applyToSlide(slide);
+            slide.setHasExplicitBackground(true);   // the theme's, not an inherited one
             m_presentationModel->updateSlide(flatIndex, slide);
 
             qDebug() << "Applied theme" << theme.name() << "to slide" << flatIndex;
@@ -3503,6 +3504,7 @@ void ControlWindow::onApplyThemeToGroup()
             for (int i = 0; i < slides.count(); ++i) {
                 Slide slide = slides[i];
                 theme.applyToSlide(slide);
+                slide.setHasExplicitBackground(true);
                 groupItem->updateSlide(i, slide);
             }
             // Invalidate cache to reflect changes
@@ -3790,7 +3792,10 @@ void ControlWindow::onManageThemes()
     dialog.setWindowTitle(tr("Manage Themes"));
     dialog.exec();
 
-    // No need to apply - this is just for theme management
+    // Scripture can have a theme from the settings. If that one was edited,
+    // apply it now and not at some later unrelated change.
+    m_liveSource = {};
+    refreshLive();
 }
 
 void ControlWindow::setupShortcuts()

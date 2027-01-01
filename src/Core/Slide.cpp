@@ -20,13 +20,13 @@ QColor colorFromJson(const QJsonValue& value, const char* fallback)
     return QColor(fallback);
 }
 
-int fontSizeFromJson(const QJsonValue& value)
+int fontSizeFromJson(const QJsonValue& value, int fallback)
 {
-    const int size = value.toInt(48);
+    const int size = value.toInt(fallback);
     if (size > 0)
         return size;
-    qWarning() << "Not a font size:" << value << "- using 48";
-    return 48;
+    qWarning() << "Not a font size:" << value << "- using" << fallback;
+    return fallback;
 }
 
 Slide::Slide()
