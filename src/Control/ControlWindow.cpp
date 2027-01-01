@@ -720,6 +720,7 @@ void ControlWindow::setupUI()
     // Right panel: Live preview
     m_livePreviewPanel = new LivePreviewPanel(this);
     m_livePreviewPanel->setSettingsManager(m_settingsManager);
+    m_livePreviewPanel->setRedLetterColor(m_settingsManager->redLetterColor());
     contentLayout->addWidget(m_livePreviewPanel);
 
     // Wrap content in a widget for the splitter
@@ -1492,12 +1493,32 @@ void ControlWindow::onSettings()
     dialog.setBibleDatabase(m_bibleDatabase);
     dialog.setThemeManager(m_themeManager);
     dialog.setSongLibrary(m_songLibrary);
+
+    // What the text of slides depends on
+    const auto slideSettings = [this] {
+        return QVariantList{m_settingsManager->showCcliOnTitleSlides(), m_settingsManager->ccliLicenseNumber(),
+                            m_settingsManager->showCopyrightSlide(), m_settingsManager->redLettersEnabled(),
+                            m_settingsManager->scriptureReferencePosition()};
+    };
+    const QVariantList before = slideSettings();
     dialog.exec();
+    if (m_presentationModel->presentation() && slideSettings() != before)
+        m_presentationModel->presentation()->applySettings();
+    applyRedLetterColor();
+    m_slideDelegate->invalidateCache();   // backgrounds can be different as well
+    m_slideGridView->viewport()->update();
 
     // Some settings change how the live slide looks (themes, colors). Apply
     // them now, on purpose, and not at some later unrelated edit.
     m_liveSource = {};
     refreshLive();
+}
+
+void ControlWindow::applyRedLetterColor()
+{
+    const QString color = m_settingsManager->redLetterColor();
+    m_slideDelegate->setRedLetterColor(color);
+    m_livePreviewPanel->setRedLetterColor(color);
 }
 
 void ControlWindow::updateWindowTitle()
@@ -3529,6 +3550,33 @@ void ControlWindow::onApplyThemeToGroup()
     }
 }
 
+/// The text zones of a slide with the look of another slide. Zones are matched
+/// by what they are for, such as "title" or "body".
+static QList<TextZone> styledZones(const Slide& slide, const Slide& look)
+{
+    QList<TextZone> zones = slide.textZones();
+    for (TextZone& zone : zones) {
+        if (!look.hasTextZones()) {
+            zone.textColor = look.textColor();
+            zone.fontFamily = look.fontFamily();
+        }
+        for (TextZone styled : look.textZones()) {
+            if (styled.id != zone.id) continue;
+            styled.text = zone.text;
+            styled.richText = zone.richText;
+            // The position belongs to the template
+            styled.x = zone.x;
+            styled.y = zone.y;
+            styled.width = zone.width;
+            styled.height = zone.height;
+            styled.verticalAlignment = zone.verticalAlignment;
+            zone = styled;
+            break;
+        }
+    }
+    return zones;
+}
+
 void ControlWindow::onCloneFormatToGroup()
 {
     QModelIndex currentIndex = m_slideGridView->currentIndex();
@@ -3554,7 +3602,9 @@ void ControlWindow::onCloneFormatToGroup()
     saveUndoSnapshot(tr("Clone Format"));
 
     // Get the source slide to clone formatting from
-    Slide sourceSlide = m_presentationModel->getSlide(flatIndex);
+    // As it is seen: if it inherits its background, its own one was never shown
+    const Slide sourceSlide = presentation->resolvedSlideAt(flatIndex);
+    const SlideStyle style = SlideStyle::fromSlide(sourceSlide);
 
     // Apply formatting to all slides in the group/item
     if (auto* groupItem = qobject_cast<SlideGroupItem*>(item)) {
@@ -3562,61 +3612,15 @@ void ControlWindow::onCloneFormatToGroup()
         QList<Slide> slides = groupItem->slides();
         for (int i = 0; i < slides.count(); ++i) {
             Slide& slide = slides[i];
-            // Copy all formatting properties (but not text content)
-            slide.setBackgroundType(sourceSlide.backgroundType());
-            slide.setBackgroundColor(sourceSlide.backgroundColor());
-            slide.setGradientStops(sourceSlide.gradientStops());
-            slide.setGradientType(sourceSlide.gradientType());
-            slide.setGradientAngle(sourceSlide.gradientAngle());
-            slide.setRadialCenterX(sourceSlide.radialCenterX());
-            slide.setRadialCenterY(sourceSlide.radialCenterY());
-            slide.setRadialRadius(sourceSlide.radialRadius());
-            slide.setBackgroundImageData(sourceSlide.backgroundImageData());
-            slide.setBackgroundImagePath(sourceSlide.backgroundImagePath());
-            slide.setBackgroundVideoPath(sourceSlide.backgroundVideoPath());
-            slide.setVideoLoop(sourceSlide.videoLoop());
-            slide.setTextColor(sourceSlide.textColor());
-            slide.setFontFamily(sourceSlide.fontFamily());
-            slide.setFontSize(sourceSlide.fontSize());
-            // Drop shadow
-            slide.setDropShadowEnabled(sourceSlide.dropShadowEnabled());
-            slide.setDropShadowColor(sourceSlide.dropShadowColor());
-            slide.setDropShadowOffsetX(sourceSlide.dropShadowOffsetX());
-            slide.setDropShadowOffsetY(sourceSlide.dropShadowOffsetY());
-            slide.setDropShadowBlur(sourceSlide.dropShadowBlur());
-            // Overlay
-            slide.setOverlayEnabled(sourceSlide.overlayEnabled());
-            slide.setOverlayColor(sourceSlide.overlayColor());
-            slide.setOverlayBlur(sourceSlide.overlayBlur());
-            // Text container
-            slide.setTextContainerEnabled(sourceSlide.textContainerEnabled());
-            slide.setTextContainerColor(sourceSlide.textContainerColor());
-            slide.setTextContainerPadding(sourceSlide.textContainerPadding());
-            slide.setTextContainerRadius(sourceSlide.textContainerRadius());
-            slide.setTextContainerBlur(sourceSlide.textContainerBlur());
-            // Text band
-            slide.setTextBandEnabled(sourceSlide.textBandEnabled());
-            slide.setTextBandColor(sourceSlide.textBandColor());
-            slide.setTextBandBlur(sourceSlide.textBandBlur());
-
+            style.applyTo(slide);
+            slide.setHasExplicitBackground(true);
+            slide.setTextZones(styledZones(slide, sourceSlide));
             groupItem->updateSlide(i, slide);
         }
         // Invalidate cache to reflect changes
         groupItem->invalidateSlideCache();
     } else {
         // For SongItem, ScriptureItem, and CustomSlideItem, use item-level styling
-        SlideStyle style;
-        style.backgroundColor = sourceSlide.backgroundColor();
-        style.textColor = sourceSlide.textColor();
-        style.fontFamily = sourceSlide.fontFamily();
-        style.fontSize = sourceSlide.fontSize();
-        style.backgroundType = sourceSlide.backgroundType();
-        style.gradientStops = sourceSlide.gradientStops();
-        style.gradientType = sourceSlide.gradientType();
-        style.gradientAngle = sourceSlide.gradientAngle();
-        style.radialCenterX = sourceSlide.radialCenterX();
-        style.radialCenterY = sourceSlide.radialCenterY();
-        style.radialRadius = sourceSlide.radialRadius();
         item->setItemStyle(style);
     }
 

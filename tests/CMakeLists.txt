@@ -143,6 +143,15 @@ target_compile_definitions(DragTest PRIVATE
     CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
 add_test(NAME Drag COMMAND DragTest)
 
+# The saved settings, and the dialogs for settings, songs and slides.
+add_executable(SettingsDialogTest SettingsDialogTest.cpp TestSupport.h
+    ${CMAKE_SOURCE_DIR}/src/Confidence/ConfidenceDisplay.h
+    ${CMAKE_SOURCE_DIR}/src/Confidence/ConfidenceDisplay.cpp)
+target_link_libraries(SettingsDialogTest PRIVATE ClarityControlForTests)
+target_compile_definitions(SettingsDialogTest PRIVATE
+    CLARITY_STOCK_BIBLE="${CMAKE_SOURCE_DIR}/data/bible.db")
+add_test(NAME SettingsDialog COMMAND SettingsDialogTest)
+
 # The server of the phone remote, its web page and the QR code. It stores
 # nothing, and uses a port of its own.
 find_package(Qt6 REQUIRED COMPONENTS Qml)
@@ -168,7 +177,7 @@ endif()
 
 # These share the same redirected storage folders, so they must not overlap.
 set_tests_properties(LibrarySafety ControlWindowDataSafety DisplayFailure
-    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag PROPERTIES
+    ScreenOverride SlideEdit Prepare SavedService FirstUse SongUsage Undo LogFile RemoteSecurity CcliReport SlideJson Ipc AutoAdvance OnlineBible MediaTheme Drag SettingsDialog PROPERTIES
     RUN_SERIAL TRUE TIMEOUT 180
     # On Linux, fill freed memory with garbage. Using a deleted object then
     # crashes every time instead of occasionally; other platforms ignore this.

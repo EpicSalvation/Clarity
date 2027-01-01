@@ -4,11 +4,44 @@
 #include "SettingsManager.h"
 #include "Core/Version.h"
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFile>
 
 namespace Clarity {
+
+namespace {
+
+// What the setters accept. The getters check it again: a damaged settings file,
+// or one of a later version, can contain anything.
+const QStringList TRANSITION_TYPES = {"cut", "fade", "slideLeft", "slideRight", "slideUp", "slideDown"};
+const QStringList PREVIEW_SIZES = {"small", "medium", "large"};
+const QStringList LANGUAGES = {"system", "en", "es", "de", "fr"};
+const QStringList THEME_MODES = {"system", "light", "dark"};
+const QStringList REFERENCE_POSITIONS = {"top", "bottom"};
+
+int readInt(const QSettings* settings, const QString& key, int fallback, int min, int max)
+{
+    bool ok = false;
+    const int value = settings->value(key, fallback).toInt(&ok);
+    return ok && value >= min && value <= max ? value : fallback;
+}
+
+QString readChoice(const QSettings* settings, const QString& key, const QString& fallback,
+                   const QStringList& allowed)
+{
+    const QString value = settings->value(key, fallback).toString();
+    return allowed.contains(value) ? value : fallback;
+}
+
+QString readColor(const QSettings* settings, const QString& key, const QString& fallback)
+{
+    const QString value = settings->value(key, fallback).toString();
+    return QColor::isValidColorName(value) ? value : fallback;
+}
+
+} // namespace
 
 SettingsManager::SettingsManager(QObject* parent)
     : QObject(parent)
@@ -16,7 +49,11 @@ SettingsManager::SettingsManager(QObject* parent)
                                QCoreApplication::applicationName(),
                                this))
 {
-    qDebug() << "SettingsManager: Settings file:" << m_settings->fileName();
+    // Once: the confidence monitor creates one of these each time it reads a setting
+    static bool logged = false;
+    if (!logged)
+        qDebug() << "SettingsManager: Settings file:" << m_settings->fileName();
+    logged = true;
 }
 
 SettingsManager::~SettingsManager()
@@ -26,7 +63,7 @@ SettingsManager::~SettingsManager()
 
 int SettingsManager::outputScreenIndex() const
 {
-    return m_settings->value("Display/OutputScreenIndex", DEFAULT_OUTPUT_SCREEN_INDEX).toInt();
+    return readInt(m_settings, "Display/OutputScreenIndex", DEFAULT_OUTPUT_SCREEN_INDEX, -1, INT_MAX);
 }
 
 void SettingsManager::setOutputScreenIndex(int index)
@@ -47,7 +84,7 @@ void SettingsManager::setOutputScreenIndex(int index)
 
 int SettingsManager::confidenceScreenIndex() const
 {
-    return m_settings->value("Display/ConfidenceScreenIndex", DEFAULT_CONFIDENCE_SCREEN_INDEX).toInt();
+    return readInt(m_settings, "Display/ConfidenceScreenIndex", DEFAULT_CONFIDENCE_SCREEN_INDEX, -1, INT_MAX);
 }
 
 void SettingsManager::setConfidenceScreenIndex(int index)
@@ -68,7 +105,8 @@ void SettingsManager::setConfidenceScreenIndex(int index)
 
 QString SettingsManager::confidenceFontFamily() const
 {
-    return m_settings->value("ConfidenceMonitor/FontFamily", "Arial").toString();
+    const QString family = m_settings->value("ConfidenceMonitor/FontFamily").toString();
+    return family.isEmpty() ? "Arial" : family;
 }
 
 void SettingsManager::setConfidenceFontFamily(const QString& fontFamily)
@@ -83,7 +121,7 @@ void SettingsManager::setConfidenceFontFamily(const QString& fontFamily)
 
 int SettingsManager::confidenceFontSize() const
 {
-    return m_settings->value("ConfidenceMonitor/FontSize", DEFAULT_CONFIDENCE_FONT_SIZE).toInt();
+    return readInt(m_settings, "ConfidenceMonitor/FontSize", DEFAULT_CONFIDENCE_FONT_SIZE, 8, 200);
 }
 
 void SettingsManager::setConfidenceFontSize(int size)
@@ -103,12 +141,12 @@ void SettingsManager::setConfidenceFontSize(int size)
 
 QColor SettingsManager::confidenceTextColor() const
 {
-    return QColor(m_settings->value("ConfidenceMonitor/TextColor", "#ffffff").toString());
+    return QColor(readColor(m_settings, "ConfidenceMonitor/TextColor", "#ffffff"));
 }
 
 void SettingsManager::setConfidenceTextColor(const QColor& color)
 {
-    if (confidenceTextColor() != color) {
+    if (color.isValid() && confidenceTextColor() != color) {
         m_settings->setValue("ConfidenceMonitor/TextColor", color.name());
         m_settings->sync();
         emit confidenceDisplaySettingsChanged();
@@ -118,12 +156,12 @@ void SettingsManager::setConfidenceTextColor(const QColor& color)
 
 QColor SettingsManager::confidenceBackgroundColor() const
 {
-    return QColor(m_settings->value("ConfidenceMonitor/BackgroundColor", "#2a2a2a").toString());
+    return QColor(readColor(m_settings, "ConfidenceMonitor/BackgroundColor", "#2a2a2a"));
 }
 
 void SettingsManager::setConfidenceBackgroundColor(const QColor& color)
 {
-    if (confidenceBackgroundColor() != color) {
+    if (color.isValid() && confidenceBackgroundColor() != color) {
         m_settings->setValue("ConfidenceMonitor/BackgroundColor", color.name());
         m_settings->sync();
         emit confidenceDisplaySettingsChanged();
@@ -133,13 +171,12 @@ void SettingsManager::setConfidenceBackgroundColor(const QColor& color)
 
 QString SettingsManager::transitionType() const
 {
-    return m_settings->value("Transitions/Type", "fade").toString();
+    return readChoice(m_settings, "Transitions/Type", "fade", TRANSITION_TYPES);
 }
 
 void SettingsManager::setTransitionType(const QString& type)
 {
-    QStringList validTypes = {"cut", "fade", "slideLeft", "slideRight", "slideUp", "slideDown"};
-    if (!validTypes.contains(type)) {
+    if (!TRANSITION_TYPES.contains(type)) {
         qWarning() << "SettingsManager: Invalid transition type:" << type;
         return;
     }
@@ -154,7 +191,7 @@ void SettingsManager::setTransitionType(const QString& type)
 
 int SettingsManager::transitionDuration() const
 {
-    return m_settings->value("Transitions/Duration", DEFAULT_TRANSITION_DURATION).toInt();
+    return readInt(m_settings, "Transitions/Duration", DEFAULT_TRANSITION_DURATION, 0, 2000);
 }
 
 void SettingsManager::setTransitionDuration(int ms)
@@ -204,7 +241,7 @@ void SettingsManager::setRemoteControlEnabled(bool enabled)
 
 quint16 SettingsManager::remoteControlPort() const
 {
-    return static_cast<quint16>(m_settings->value("RemoteControl/Port", DEFAULT_REMOTE_CONTROL_PORT).toUInt());
+    return static_cast<quint16>(readInt(m_settings, "RemoteControl/Port", DEFAULT_REMOTE_CONTROL_PORT, 1024, 65534));
 }
 
 void SettingsManager::setRemoteControlPort(quint16 port)
@@ -245,7 +282,8 @@ QString SettingsManager::remoteControlPin() const
     // Never empty: without a PIN, "PIN required" would lock everyone out or let
     // everyone in. A random one is made up the first time it is needed.
     QString pin = m_settings->value("RemoteControl/Pin").toString();
-    if (pin.isEmpty()) {
+    static const QRegularExpression usable("^[0-9]{4,8}$");
+    if (!usable.match(pin).hasMatch()) {
         pin = QString("%1").arg(QRandomGenerator::system()->bounded(1000000), 6, 10, QChar('0'));
         m_settings->setValue("RemoteControl/Pin", pin);
         m_settings->sync();
@@ -296,13 +334,12 @@ void SettingsManager::setShowAllSlidesInGrid(bool showAll)
 
 QString SettingsManager::slidePreviewSize() const
 {
-    return m_settings->value("UI/SlidePreviewSize", "small").toString();
+    return readChoice(m_settings, "UI/SlidePreviewSize", "small", PREVIEW_SIZES);
 }
 
 void SettingsManager::setSlidePreviewSize(const QString& size)
 {
-    QStringList validSizes = {"small", "medium", "large"};
-    if (!validSizes.contains(size)) {
+    if (!PREVIEW_SIZES.contains(size)) {
         qWarning() << "SettingsManager: Invalid slide preview size:" << size;
         return;
     }
@@ -317,13 +354,12 @@ void SettingsManager::setSlidePreviewSize(const QString& size)
 
 QString SettingsManager::language() const
 {
-    return m_settings->value("General/Language", "system").toString();
+    return readChoice(m_settings, "General/Language", "system", LANGUAGES);
 }
 
 void SettingsManager::setLanguage(const QString& languageCode)
 {
-    QStringList validLanguages = {"system", "en", "es", "de", "fr"};
-    if (!validLanguages.contains(languageCode)) {
+    if (!LANGUAGES.contains(languageCode)) {
         qWarning() << "SettingsManager: Invalid language code:" << languageCode;
         return;
     }
@@ -398,12 +434,12 @@ void SettingsManager::setScriptureOneVersePerSlide(bool onePerSlide)
 
 QString SettingsManager::scriptureReferencePosition() const
 {
-    return m_settings->value("Bible/ScriptureReferencePosition", "top").toString();
+    return readChoice(m_settings, "Bible/ScriptureReferencePosition", "top", REFERENCE_POSITIONS);
 }
 
 void SettingsManager::setScriptureReferencePosition(const QString& position)
 {
-    if (position != "top" && position != "bottom") {
+    if (!REFERENCE_POSITIONS.contains(position)) {
         qWarning() << "SettingsManager: Invalid scripture reference position:" << position;
         return;
     }
@@ -429,7 +465,7 @@ void SettingsManager::setRedLettersEnabled(bool enabled)
 
 QString SettingsManager::redLetterColor() const
 {
-    return m_settings->value("Bible/RedLetterColor", "#cc0000").toString();
+    return readColor(m_settings, "Bible/RedLetterColor", "#cc0000");
 }
 
 void SettingsManager::setRedLetterColor(const QString& color)
@@ -714,7 +750,7 @@ void SettingsManager::resetToDefaults()
 
 QString SettingsManager::themeMode() const
 {
-    return m_settings->value("UI/ThemeMode", "system").toString();
+    return readChoice(m_settings, "UI/ThemeMode", "system", THEME_MODES);
 }
 
 void SettingsManager::setThemeMode(const QString& mode)

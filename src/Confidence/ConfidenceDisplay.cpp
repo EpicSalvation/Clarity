@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "ConfidenceDisplay.h"
+#include "Core/SettingsManager.h"
 #include <QDebug>
 #include <QCoreApplication>
 
@@ -257,39 +258,32 @@ void ConfidenceDisplay::onTimerTick()
     }
 }
 
+// Read anew each time: the control app changes them from another process.
+// SettingsManager replaces values that can't be used.
+
 QString ConfidenceDisplay::settingsFontFamily() const
 {
-    QSettings settings(QCoreApplication::organizationName(),
-                       QCoreApplication::applicationName());
-    return settings.value("ConfidenceMonitor/FontFamily", "Arial").toString();
+    return SettingsManager().confidenceFontFamily();
 }
 
 int ConfidenceDisplay::settingsFontSize() const
 {
-    QSettings settings(QCoreApplication::organizationName(),
-                       QCoreApplication::applicationName());
-    return settings.value("ConfidenceMonitor/FontSize", 32).toInt();
+    return SettingsManager().confidenceFontSize();
 }
 
 QColor ConfidenceDisplay::settingsTextColor() const
 {
-    QSettings settings(QCoreApplication::organizationName(),
-                       QCoreApplication::applicationName());
-    return QColor(settings.value("ConfidenceMonitor/TextColor", "#ffffff").toString());
+    return SettingsManager().confidenceTextColor();
 }
 
 QColor ConfidenceDisplay::settingsBackgroundColor() const
 {
-    QSettings settings(QCoreApplication::organizationName(),
-                       QCoreApplication::applicationName());
-    return QColor(settings.value("ConfidenceMonitor/BackgroundColor", "#2a2a2a").toString());
+    return SettingsManager().confidenceBackgroundColor();
 }
 
 QString ConfidenceDisplay::redLetterColor() const
 {
-    QSettings settings(QCoreApplication::organizationName(),
-                       QCoreApplication::applicationName());
-    return settings.value("Bible/RedLetterColor", "#cc0000").toString();
+    return SettingsManager().redLetterColor();
 }
 
 } // namespace Clarity

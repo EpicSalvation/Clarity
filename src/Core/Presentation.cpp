@@ -705,6 +705,18 @@ void Presentation::onItemChanged()
     emit presentationModified();
 }
 
+void Presentation::applySettings()
+{
+    updateBookmarks();
+    {
+        const QSignalBlocker blocker(this);
+        for (PresentationItem* item : std::as_const(m_items))
+            item->invalidateSlideCache();
+    }
+    m_flatIndexValid = false;
+    emit slidesChanged();
+}
+
 // === Copyright slide ===
 
 bool Presentation::hasCopyrightSlide() const

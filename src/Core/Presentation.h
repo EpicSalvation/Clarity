@@ -255,6 +255,10 @@ public:
      */
     int slideCount() const { return totalSlideCount(); }
 
+    /// Builds the slides anew after a setting that they depend on was changed.
+    /// The presentation itself doesn't change, so it isn't "modified".
+    void applySettings();
+
     /**
      * @brief Get a slide by index (alias for slideAt)
      * @deprecated Use slideAt() instead

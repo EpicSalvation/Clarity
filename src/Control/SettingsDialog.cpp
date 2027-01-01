@@ -167,7 +167,7 @@ void SettingsDialog::setupUI()
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
 
     connect(buttonBox, &QDialogButtonBox::accepted, this, &SettingsDialog::onOkClicked);
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &SettingsDialog::onCancelClicked);
+    connect(buttonBox, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
 
     outerLayout->addWidget(buttonBox);
 
@@ -618,8 +618,7 @@ void SettingsDialog::createBiblePage()
     scriptureFormatLayout->addRow(tr("Reference Position:"), m_scriptureRefPositionCombo);
 
     QLabel* refPosHelpLabel = new QLabel(
-        tr("Controls where the scripture reference (e.g., \"John 3:16\") appears on new scripture slides. "
-           "Existing slides are not affected."),
+        tr("Controls where the scripture reference (e.g., \"John 3:16\") appears on scripture slides."),
         scriptureFormatGroup);
     refPosHelpLabel->setWordWrap(true);
     refPosHelpLabel->setStyleSheet(AppStyle::helpLabelStyle());
@@ -823,6 +822,11 @@ void SettingsDialog::refreshTranslationsList()
         return;
     }
 
+    // Called again after an import, when something else may be selected already
+    QString preferred = m_preferredTranslationComboBox->currentData().toString();
+    if (preferred.isEmpty() && m_settingsManager)
+        preferred = m_settingsManager->preferredBibleTranslation();
+
     m_translationsListWidget->clear();
     m_preferredTranslationComboBox->clear();
 
@@ -851,17 +855,12 @@ void SettingsDialog::refreshTranslationsList()
         m_preferredTranslationComboBox->addItem(code, code);
     }
 
-    // Select the preferred translation in the combo box
-    if (m_settingsManager) {
-        QString preferred = m_settingsManager->preferredBibleTranslation();
-        int index = m_preferredTranslationComboBox->findData(preferred);
-        if (index >= 0) {
-            m_preferredTranslationComboBox->setCurrentIndex(index);
-        }
-
-        // Set the checkbox state
-        m_rememberLastTranslationCheckBox->setChecked(
-            m_settingsManager->rememberLastBibleTranslation());
+    // Keep one that isn't installed in the list, like a screen that isn't
+    // connected: selecting another one would replace the user's choice
+    if (!preferred.isEmpty()) {
+        if (m_preferredTranslationComboBox->findData(preferred) < 0)
+            m_preferredTranslationComboBox->addItem(tr("%1 (not installed)").arg(preferred), preferred);
+        m_preferredTranslationComboBox->setCurrentIndex(m_preferredTranslationComboBox->findData(preferred));
     }
 }
 
@@ -939,6 +938,7 @@ void SettingsDialog::loadSettings()
     // Load confidence monitor display settings
     QString fontFamily = m_settingsManager->confidenceFontFamily();
     m_confidenceFontComboBox->setCurrentFont(QFont(fontFamily));
+    m_shownConfidenceFont = m_confidenceFontComboBox->currentFont().family();
 
     m_confidenceFontSizeSpinBox->setValue(m_settingsManager->confidenceFontSize());
 
@@ -958,17 +958,9 @@ void SettingsDialog::loadSettings()
     }
 
     int transitionDuration = m_settingsManager->transitionDuration();
-    // Find closest match in duration combo box
-    int closestIndex = 0;
-    int closestDiff = INT_MAX;
-    for (int i = 0; i < m_transitionDurationComboBox->count(); ++i) {
-        int diff = qAbs(m_transitionDurationComboBox->itemData(i).toInt() - transitionDuration);
-        if (diff < closestDiff) {
-            closestDiff = diff;
-            closestIndex = i;
-        }
-    }
-    m_transitionDurationComboBox->setCurrentIndex(closestIndex);
+    if (m_transitionDurationComboBox->findData(transitionDuration) < 0)
+        m_transitionDurationComboBox->addItem(tr("%1 ms").arg(transitionDuration), transitionDuration);
+    m_transitionDurationComboBox->setCurrentIndex(m_transitionDurationComboBox->findData(transitionDuration));
 
     // Load UI behavior settings
     m_scrollWheelChangesInputsCheckBox->setChecked(m_settingsManager->scrollWheelChangesInputs());
@@ -1006,6 +998,9 @@ void SettingsDialog::loadSettings()
     m_remoteControlPinEnabledCheckBox->setChecked(m_settingsManager->remoteControlPinEnabled());
     m_remoteControlPinEdit->setText(m_settingsManager->remoteControlPin());
     m_remoteControlPinEdit->setEnabled(m_settingsManager->remoteControlPinEnabled());
+
+    // Load Bible settings. The translations follow in refreshTranslationsList().
+    m_rememberLastTranslationCheckBox->setChecked(m_settingsManager->rememberLastBibleTranslation());
 
     // Load scripture formatting settings
     int refPosIndex = m_scriptureRefPositionCombo->findData(m_settingsManager->scriptureReferencePosition());
@@ -1050,7 +1045,10 @@ void SettingsDialog::saveSettings()
     m_settingsManager->setConfidenceScreenIndex(confidenceScreenIndex);
 
     // Save confidence monitor display settings
-    m_settingsManager->setConfidenceFontFamily(m_confidenceFontComboBox->currentFont().family());
+    // Without a choice, keep a font that is only missing on this computer
+    const QString fontFamily = m_confidenceFontComboBox->currentFont().family();
+    if (fontFamily != m_shownConfidenceFont)
+        m_settingsManager->setConfidenceFontFamily(fontFamily);
     m_settingsManager->setConfidenceFontSize(m_confidenceFontSizeSpinBox->value());
     m_settingsManager->setConfidenceTextColor(m_confidenceTextColor);
     m_settingsManager->setConfidenceBackgroundColor(m_confidenceBackgroundColor);
@@ -1104,7 +1102,7 @@ void SettingsDialog::saveSettings()
     m_settingsManager->setRedLetterColor(m_redLetterColor.name());
 
     // Save Copyright & CCLI settings
-    m_settingsManager->setCcliLicenseNumber(m_ccliLicenseNumberEdit->text());
+    m_settingsManager->setCcliLicenseNumber(m_ccliLicenseNumberEdit->text().trimmed());
     m_settingsManager->setShowCcliOnTitleSlides(m_showCcliOnTitleSlidesCheckBox->isChecked());
     m_settingsManager->setShowCopyrightSlide(m_showCopyrightSlideCheckBox->isChecked());
 
@@ -1113,10 +1111,10 @@ void SettingsDialog::saveSettings()
     m_settingsManager->setIncludeBetaUpdates(m_includeBetaCheckbox->isChecked());
 
     // Save ESV API settings
-    m_settingsManager->setEsvApiKey(m_esvApiKeyEdit->text());
+    m_settingsManager->setEsvApiKey(m_esvApiKeyEdit->text().trimmed());
 
     // Save API.bible settings
-    m_settingsManager->setApiBibleApiKey(m_apiBibleApiKeyEdit->text());
+    m_settingsManager->setApiBibleApiKey(m_apiBibleApiKeyEdit->text().trimmed());
 }
 
 void SettingsDialog::onOkClicked()
@@ -1136,9 +1134,13 @@ void SettingsDialog::onOkClicked()
     accept();
 }
 
-void SettingsDialog::onCancelClicked()
+void SettingsDialog::reject()
 {
-    reject();
+    // The appearance was changed at once, as a preview
+    const auto saved = AppStyle::fromString(m_settingsManager ? m_settingsManager->themeMode() : QString());
+    if (AppStyle::currentMode() != saved)
+        AppStyle::apply(qApp, saved);
+    QDialog::reject();
 }
 
 void SettingsDialog::onConfidenceTextColorClicked()

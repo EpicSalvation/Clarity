@@ -18,6 +18,7 @@
 #include <QPixmap>
 #include <QBuffer>
 #include <QDebug>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QFrame>
 #include <QButtonGroup>
@@ -380,6 +381,8 @@ QWidget* SlideEditorDialog::buildBackgroundSection()
         m_canvas->setHasExplicitBackground(checked);
     });
     connect(m_gradientEditor, &GradientEditorWidget::gradientChanged, this, [this]() {
+        if (m_updatingFromZone) return;
+        m_gradientEdited = true;
         m_canvas->setGradientStops(m_gradientEditor->gradientStops());
         m_canvas->setGradientType(m_gradientEditor->gradientType());
         m_canvas->setGradientAngle(m_gradientEditor->gradientAngle());
@@ -610,10 +613,26 @@ QWidget* SlideEditorDialog::buildNotesSection()
 
 // --- setSlide / slide ---
 
+/// Values from older versions or edited files can be outside of what is
+/// offered. Limiting them here would change the slide when it is only opened.
+void SlideEditorDialog::showValue(QSpinBox* box, int value)
+{
+    box->setRange(qMin(box->minimum(), value), qMax(box->maximum(), value));
+    box->setValue(value);
+}
+
+void SlideEditorDialog::showFont(const QString& family)
+{
+    if (m_fontFamilyCombo->findText(family) < 0)
+        m_fontFamilyCombo->addItem(family);
+    m_fontFamilyCombo->setCurrentText(family);
+}
+
 void SlideEditorDialog::setSlide(const Slide& slide)
 {
     m_slide = slide;
     m_updatingFromZone = true;
+    m_gradientEdited = false;
 
     // Template combo
     m_templateCombo->blockSignals(true);
@@ -628,8 +647,8 @@ void SlideEditorDialog::setSlide(const Slide& slide)
     if (slide.hasTextZones() && !slide.textZones().isEmpty()) {
         syncToolbarFromZone(0);
     } else {
-        m_fontFamilyCombo->setCurrentText(slide.fontFamily());
-        m_fontSizeSpinBox->setValue(slide.fontSize());
+        showFont(slide.fontFamily());
+        showValue(m_fontSizeSpinBox, slide.fontSize());
         updateColorButton(m_textColorButton, slide.textColor());
         m_alignCenterButton->setChecked(true);
     }
@@ -668,7 +687,7 @@ void SlideEditorDialog::setSlide(const Slide& slide)
     m_useOwnBackgroundCheck->setChecked(slide.hasExplicitBackground());
     m_backgroundTypeCombo->setEnabled(slide.hasExplicitBackground());
     m_backgroundStack->setEnabled(slide.hasExplicitBackground());
-    m_overlayBlurSpinBox->setValue(slide.overlayBlur());
+    showValue(m_overlayBlurSpinBox, slide.overlayBlur());
 
     // Text effects panel
     syncTextEffectsFromZone(m_canvas->selectedZoneIndex());
@@ -676,9 +695,10 @@ void SlideEditorDialog::setSlide(const Slide& slide)
     // Transition panel
     int typeIndex = m_transitionTypeCombo->findData(slide.transitionType());
     m_transitionTypeCombo->setCurrentIndex(typeIndex >= 0 ? typeIndex : 0);
-    int durationIndex = m_transitionDurationCombo->findData(slide.transitionDuration());
-    m_transitionDurationCombo->setCurrentIndex(durationIndex >= 0 ? durationIndex : 0);
-    m_autoAdvanceSpinBox->setValue(slide.autoAdvanceDuration());
+    if (m_transitionDurationCombo->findData(slide.transitionDuration()) < 0)
+        m_transitionDurationCombo->addItem(tr("%1 ms").arg(slide.transitionDuration()), slide.transitionDuration());
+    m_transitionDurationCombo->setCurrentIndex(m_transitionDurationCombo->findData(slide.transitionDuration()));
+    showValue(m_autoAdvanceSpinBox, slide.autoAdvanceDuration());
 
     // Notes panel
     m_notesEdit->setPlainText(slide.notes());
@@ -705,6 +725,8 @@ Slide SlideEditorDialog::slide() const
     case 0: s.setBackgroundType(Slide::SolidColor); break;
     case 1:
         s.setBackgroundType(Slide::Gradient);
+        if (!m_gradientEdited && m_slide.backgroundType() == Slide::Gradient)
+            break;
         s.setGradientStops(m_gradientEditor->gradientStops());
         s.setGradientType(m_gradientEditor->gradientType());
         s.setGradientAngle(m_gradientEditor->gradientAngle());
@@ -749,20 +771,20 @@ void SlideEditorDialog::syncToolbarFromZone(int zoneIndex)
     if (zoneIndex < 0 || zoneIndex >= m_canvas->zoneCount())
         return;
 
-    m_updatingFromZone = true;
+    const QScopedValueRollback updating(m_updatingFromZone, true);   // setSlide() may have set it
 
     Slide s = m_canvas->slide();
     if (s.hasTextZones() && zoneIndex < s.textZones().size()) {
         const auto& zone = s.textZones()[zoneIndex];
-        m_fontFamilyCombo->setCurrentText(zone.fontFamily);
-        m_fontSizeSpinBox->setValue(zone.fontSize);
+        showFont(zone.fontFamily);
+        showValue(m_fontSizeSpinBox, zone.fontSize);
         updateColorButton(m_textColorButton, zone.textColor);
         if (zone.horizontalAlignment == 0) m_alignLeftButton->setChecked(true);
         else if (zone.horizontalAlignment == 2) m_alignRightButton->setChecked(true);
         else m_alignCenterButton->setChecked(true);
     } else {
-        m_fontFamilyCombo->setCurrentText(s.fontFamily());
-        m_fontSizeSpinBox->setValue(s.fontSize());
+        showFont(s.fontFamily());
+        showValue(m_fontSizeSpinBox, s.fontSize());
         updateColorButton(m_textColorButton, s.textColor());
         m_alignCenterButton->setChecked(true);
     }
@@ -771,48 +793,46 @@ void SlideEditorDialog::syncToolbarFromZone(int zoneIndex)
     int listStyle = m_canvas->currentListStyle();
     m_bulletListButton->setChecked(listStyle == 1);
     m_numberedListButton->setChecked(listStyle == 2);
-
-    m_updatingFromZone = false;
 }
 
 void SlideEditorDialog::syncTextEffectsFromZone(int zoneIndex)
 {
-    m_updatingFromZone = true;
+    const QScopedValueRollback updating(m_updatingFromZone, true);
 
     Slide s = m_canvas->slide();
+
+    // These belong to the slide, even if its text is in zones
+    m_overlayEnabledCheck->setChecked(s.overlayEnabled());
+    updateColorButton(m_overlayColorButton, s.overlayColor());
+    showValue(m_textContainerBlurSpinBox, s.textContainerBlur());
+    showValue(m_textBandBlurSpinBox, s.textBandBlur());
 
     if (s.hasTextZones() && zoneIndex >= 0 && zoneIndex < s.textZones().size()) {
         const auto& zone = s.textZones()[zoneIndex];
         m_dropShadowEnabledCheck->setChecked(zone.dropShadowEnabled);
         updateColorButton(m_dropShadowColorButton, zone.dropShadowColor);
-        m_dropShadowOffsetXSpinBox->setValue(zone.dropShadowOffsetX);
-        m_dropShadowOffsetYSpinBox->setValue(zone.dropShadowOffsetY);
-        m_dropShadowBlurSpinBox->setValue(zone.dropShadowBlur);
+        showValue(m_dropShadowOffsetXSpinBox, zone.dropShadowOffsetX);
+        showValue(m_dropShadowOffsetYSpinBox, zone.dropShadowOffsetY);
+        showValue(m_dropShadowBlurSpinBox, zone.dropShadowBlur);
         m_textContainerEnabledCheck->setChecked(zone.textContainerEnabled);
         updateColorButton(m_textContainerColorButton, zone.textContainerColor);
-        m_textContainerPaddingSpinBox->setValue(zone.textContainerPadding);
-        m_textContainerRadiusSpinBox->setValue(zone.textContainerRadius);
+        showValue(m_textContainerPaddingSpinBox, zone.textContainerPadding);
+        showValue(m_textContainerRadiusSpinBox, zone.textContainerRadius);
         m_textBandEnabledCheck->setChecked(zone.textBandEnabled);
         updateColorButton(m_textBandColorButton, zone.textBandColor);
     } else {
         m_dropShadowEnabledCheck->setChecked(s.dropShadowEnabled());
         updateColorButton(m_dropShadowColorButton, s.dropShadowColor());
-        m_dropShadowOffsetXSpinBox->setValue(s.dropShadowOffsetX());
-        m_dropShadowOffsetYSpinBox->setValue(s.dropShadowOffsetY());
-        m_dropShadowBlurSpinBox->setValue(s.dropShadowBlur());
-        m_overlayEnabledCheck->setChecked(s.overlayEnabled());
-        updateColorButton(m_overlayColorButton, s.overlayColor());
+        showValue(m_dropShadowOffsetXSpinBox, s.dropShadowOffsetX());
+        showValue(m_dropShadowOffsetYSpinBox, s.dropShadowOffsetY());
+        showValue(m_dropShadowBlurSpinBox, s.dropShadowBlur());
         m_textContainerEnabledCheck->setChecked(s.textContainerEnabled());
         updateColorButton(m_textContainerColorButton, s.textContainerColor());
-        m_textContainerPaddingSpinBox->setValue(s.textContainerPadding());
-        m_textContainerRadiusSpinBox->setValue(s.textContainerRadius());
-        m_textContainerBlurSpinBox->setValue(s.textContainerBlur());
+        showValue(m_textContainerPaddingSpinBox, s.textContainerPadding());
+        showValue(m_textContainerRadiusSpinBox, s.textContainerRadius());
         m_textBandEnabledCheck->setChecked(s.textBandEnabled());
         updateColorButton(m_textBandColorButton, s.textBandColor());
-        m_textBandBlurSpinBox->setValue(s.textBandBlur());
     }
-
-    m_updatingFromZone = false;
 }
 
 void SlideEditorDialog::onBackgroundTypeChanged(int index)

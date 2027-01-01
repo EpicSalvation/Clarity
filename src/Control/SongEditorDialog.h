@@ -37,6 +37,9 @@ public:
      */
     Song song() const;
 
+    /// Stays open if the song has no title
+    void accept() override;
+
 private slots:
     void onSectionSelectionChanged();
     void onSectionTextChanged();
@@ -49,6 +52,7 @@ private:
     void setupUI();
     void updateSectionList();
     void saveCurrentSection();
+    void moveCurrentSection(int by);
 
     // Metadata fields
     QLineEdit* m_titleEdit;

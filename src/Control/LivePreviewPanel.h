@@ -30,6 +30,7 @@ public:
      * @brief Set the settings manager for confidence monitor settings
      */
     void setSettingsManager(SettingsManager* settings);
+    void setRedLetterColor(const QString& color);
 
     /**
      * @brief Set slides for both output and confidence previews

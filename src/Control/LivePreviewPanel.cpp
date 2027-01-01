@@ -192,6 +192,11 @@ void LivePreviewPanel::setSettingsManager(SettingsManager* settings)
     m_confidencePreview->setSettingsManager(settings);
 }
 
+void LivePreviewPanel::setRedLetterColor(const QString& color)
+{
+    m_outputPreview->setRedLetterColor(color);
+}
+
 void LivePreviewPanel::setSlides(const Slide& currentSlide, const Slide& nextSlide,
                                   int currentIndex, int totalSlides)
 {

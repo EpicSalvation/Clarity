@@ -76,6 +76,8 @@ private:
     void setVideoFromPath(const QString& path);
     void syncToolbarFromZone(int zoneIndex);
     void syncTextEffectsFromZone(int zoneIndex);
+    static void showValue(QSpinBox* box, int value);
+    void showFont(const QString& family);
 
     SettingsManager* m_settings;
     MediaLibrary* m_mediaLibrary;
@@ -146,6 +148,10 @@ private:
 
     // Current slide data
     Slide m_slide;
+
+    /// The gradient controls round to whole percent, so their values are only
+    /// used if the user has changed one
+    bool m_gradientEdited = false;
 
     // Guard against feedback loops when syncing toolbar from zone
     bool m_updatingFromZone = false;

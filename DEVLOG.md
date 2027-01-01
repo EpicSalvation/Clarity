@@ -4,6 +4,55 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2026-12-31 - Settings and Dialog Tests
+
+### Summary
+Tests of the saved settings, the settings dialog, the song and slide editors, the song library and "Clone format". This was the last set on the list of missing tests. The worst bug destroyed lyrics: moving a section in the song editor wrote its text over the section it changed places with.
+
+### Work Completed
+**Songs**
+- **Moving a section** up or down replaced the lyrics of its neighbor with its own.
+- **A missing title** was only noticed after the editor had closed, and the lyrics were gone. The editor stays open now. When editing a song, the title could be removed.
+- Opening a song changed section types the editor didn't know, such as interludes from SongSelect files.
+- After editing a song it was no longer selected, so it couldn't be inserted right away.
+- After removing a section, the first one was selected instead of the next. New verses could get a number that was taken.
+
+**Settings**
+- **OK changed what the user hadn't touched:** a font or Bible translation missing on this computer, a transition time that isn't in the list, and, without a Bible database, "Remember last used translation".
+- **Cancel** left the new appearance (light or dark) in place.
+- **CCLI info, copyright slide, red letters and their color, cascading backgrounds** reached the open presentation only with some later change or a restart. They apply at once now.
+- The output preview always showed red letters in the standard color.
+- **Damaged settings** were used as they were: a font size of 0, black text, or screen 0, which is usually the operator's. They are replaced by the default now, also in the confidence monitor.
+- API keys and the CCLI number are saved without spaces around them, which copying often adds.
+
+**Slides**
+- **Opening a slide and pressing OK** changed transition times, effects outside the offered range, and the position of radial gradients.
+- The overlay of title and scripture slides was always shown as off.
+- A font that isn't in the list was shown as Arial, so Arial couldn't be chosen.
+- **Clone format** lost the picture or video, shadow, overlay, box and band on songs and scripture. Slides that inherit their background got one that had never been visible. Title slides in groups kept their text style.
+
+### Technical Decisions
+- The getters of `SettingsManager` check values, not only the setters. `ConfidenceDisplay` uses them instead of its own copy.
+- `Presentation::applySettings()` builds the slides anew without marking the presentation as changed.
+- The position of scripture references now applies to existing slides, and the help text says so. It promised the opposite, but existing slides did change as soon as they were built anew.
+- Clone format copies what is seen, including an inherited background.
+
+### Testing
+- New `SettingsDialogTest`. It drives the real dialogs. The tests of the bugs failed before the fixes, or with the fix taken out again.
+- Full suite on Windows.
+
+### Issues/Blockers
+- Cancel or Escape in the song and slide editors discards everything typed without asking.
+- New texts are not translated yet.
+
+### Next Steps
+- Go through the open questions of all test sets, then the pull request.
+
+### Commit(s)
+Branch: `claude/slide-save-load-tests`
+
+---
+
 ## 2026-12-31 - Dragging Tests
 
 ### Summary
