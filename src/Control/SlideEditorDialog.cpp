@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SlideEditorDialog.h"
+#include "AppStyle.h"
+#include "VerticalScrollArea.h"
 #include "SlideCanvasWidget.h"
 #include "GradientEditorWidget.h"
 #include "MediaLibraryDialog.h"
@@ -20,7 +22,6 @@
 #include <QBuffer>
 #include <QDebug>
 #include <QScopedValueRollback>
-#include <QScrollArea>
 #include <QFrame>
 #include <QButtonGroup>
 #include <QSplitter>
@@ -51,7 +52,7 @@ void SlideEditorDialog::installWheelFilter(QWidget* widget)
 void SlideEditorDialog::setupUI()
 {
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(6, 6, 6, 6);
+    mainLayout->setContentsMargins(8, 8, 8, 8);
     mainLayout->setSpacing(4);
 
     setupToolbar(mainLayout);
@@ -106,29 +107,6 @@ void SlideEditorDialog::setupToolbar(QVBoxLayout* mainLayout)
     installWheelFilter(m_fontSizeSpinBox);
     toolbar->addWidget(m_fontSizeSpinBox);
 
-    // Font size decrease / increase buttons
-    QToolButton* sizeDecButton = new QToolButton(this);
-    sizeDecButton->setText(QStringLiteral("\u2212")); // minus sign
-    sizeDecButton->setToolTip(tr("Decrease Font Size"));
-    sizeDecButton->setFixedSize(24, 28);
-    sizeDecButton->setAutoRepeat(true);
-    connect(sizeDecButton, &QToolButton::clicked, this, [this]() {
-        int val = m_fontSizeSpinBox->value() - 2;
-        m_fontSizeSpinBox->setValue(qMax(m_fontSizeSpinBox->minimum(), val));
-    });
-    toolbar->addWidget(sizeDecButton);
-
-    QToolButton* sizeIncButton = new QToolButton(this);
-    sizeIncButton->setText(QStringLiteral("+"));
-    sizeIncButton->setToolTip(tr("Increase Font Size"));
-    sizeIncButton->setFixedSize(24, 28);
-    sizeIncButton->setAutoRepeat(true);
-    connect(sizeIncButton, &QToolButton::clicked, this, [this]() {
-        int val = m_fontSizeSpinBox->value() + 2;
-        m_fontSizeSpinBox->setValue(qMin(m_fontSizeSpinBox->maximum(), val));
-    });
-    toolbar->addWidget(sizeIncButton);
-
     // Text color button
     m_textColorButton = new QPushButton(this);
     m_textColorButton->setFixedSize(28, 28);
@@ -143,20 +121,20 @@ void SlideEditorDialog::setupToolbar(QVBoxLayout* mainLayout)
 
     // Alignment buttons
     m_alignLeftButton = new QToolButton(this);
-    m_alignLeftButton->setText(tr("L"));
+    m_alignLeftButton->setIcon(AppStyle::themedIcon(":/icons/align-left.svg"));
     m_alignLeftButton->setToolTip(tr("Align Left"));
     m_alignLeftButton->setCheckable(true);
     m_alignLeftButton->setFixedSize(28, 28);
 
     m_alignCenterButton = new QToolButton(this);
-    m_alignCenterButton->setText(tr("C"));
+    m_alignCenterButton->setIcon(AppStyle::themedIcon(":/icons/align-center.svg"));
     m_alignCenterButton->setToolTip(tr("Align Center"));
     m_alignCenterButton->setCheckable(true);
     m_alignCenterButton->setChecked(true);
     m_alignCenterButton->setFixedSize(28, 28);
 
     m_alignRightButton = new QToolButton(this);
-    m_alignRightButton->setText(tr("R"));
+    m_alignRightButton->setIcon(AppStyle::themedIcon(":/icons/align-right.svg"));
     m_alignRightButton->setToolTip(tr("Align Right"));
     m_alignRightButton->setCheckable(true);
     m_alignRightButton->setFixedSize(28, 28);
@@ -178,14 +156,14 @@ void SlideEditorDialog::setupToolbar(QVBoxLayout* mainLayout)
 
     // List buttons
     m_bulletListButton = new QToolButton(this);
-    m_bulletListButton->setText(QStringLiteral("\u2022")); // bullet character
+    m_bulletListButton->setIcon(AppStyle::themedIcon(":/icons/list-bullet.svg"));
     m_bulletListButton->setToolTip(tr("Bullet List"));
     m_bulletListButton->setCheckable(true);
     m_bulletListButton->setFixedSize(28, 28);
     toolbar->addWidget(m_bulletListButton);
 
     m_numberedListButton = new QToolButton(this);
-    m_numberedListButton->setText(QStringLiteral("1."));
+    m_numberedListButton->setIcon(AppStyle::themedIcon(":/icons/list-number.svg"));
     m_numberedListButton->setToolTip(tr("Numbered List"));
     m_numberedListButton->setCheckable(true);
     m_numberedListButton->setFixedSize(28, 28);
@@ -251,11 +229,8 @@ void SlideEditorDialog::setupCenterAndPanels(QVBoxLayout* mainLayout)
 
 QWidget* SlideEditorDialog::buildRightPanel()
 {
-    QScrollArea* scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setMinimumWidth(280);
-    scroll->setMaximumWidth(450);
+    auto* scroll = new VerticalScrollArea(this);
+    scroll->setMaximumWidth(480);
 
     QWidget* container = new QWidget();
     QVBoxLayout* layout = new QVBoxLayout(container);
@@ -276,7 +251,7 @@ QWidget* SlideEditorDialog::buildBackgroundSection()
 {
     QGroupBox* group = new QGroupBox(tr("Background"), this);
     QVBoxLayout* bgLayout = new QVBoxLayout(group);
-    bgLayout->setContentsMargins(6, 6, 6, 6);
+    bgLayout->setContentsMargins(8, 8, 8, 8);
     bgLayout->setSpacing(4);
 
     // "Use own background" checkbox
@@ -362,6 +337,17 @@ QWidget* SlideEditorDialog::buildBackgroundSection()
 
     bgLayout->addWidget(m_backgroundStack);
 
+    // Only as high as the page that is shown, not as the highest one
+    const auto fitPage = [this] {
+        for (int i = 0; i < m_backgroundStack->count(); ++i)
+            m_backgroundStack->widget(i)->setSizePolicy(
+                QSizePolicy::Preferred,
+                i == m_backgroundStack->currentIndex() ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+        m_backgroundStack->setFixedHeight(m_backgroundStack->currentWidget()->sizeHint().height());
+    };
+    connect(m_backgroundStack, &QStackedWidget::currentChanged, this, fitPage);
+    fitPage();
+
     // Background blur
     QFormLayout* blurLayout = new QFormLayout();
     blurLayout->setContentsMargins(0, 0, 0, 0);
@@ -401,18 +387,32 @@ QWidget* SlideEditorDialog::buildBackgroundSection()
     return group;
 }
 
+/// The settings of an effect are only of interest if it is on. The first row
+/// is the check box itself.
+static void showRowsIfChecked(QFormLayout* layout, QCheckBox* check)
+{
+    const auto update = [layout](bool checked) {
+        for (int row = 1; row < layout->rowCount(); ++row)
+            layout->setRowVisible(row, checked);
+    };
+    QObject::connect(check, &QCheckBox::toggled, layout, update);
+    update(check->isChecked());
+}
+
 QWidget* SlideEditorDialog::buildTextEffectsSection()
 {
     QGroupBox* group = new QGroupBox(tr("Text Effects"), this);
     QVBoxLayout* teLayout = new QVBoxLayout(group);
-    teLayout->setContentsMargins(6, 6, 6, 6);
+    teLayout->setContentsMargins(8, 8, 8, 8);
     teLayout->setSpacing(4);
 
     // Drop Shadow
-    m_shadowGroup = new QGroupBox(tr("Drop Shadow"), group);
+    m_shadowGroup = new QGroupBox(group);
+    m_shadowGroup->setFlat(true);
+    m_shadowGroup->setObjectName("Drop Shadow");
     QFormLayout* shadowLayout = new QFormLayout(m_shadowGroup);
-    shadowLayout->setContentsMargins(4, 4, 4, 4);
-    m_dropShadowEnabledCheck = new QCheckBox(tr("Enabled"), m_shadowGroup);
+    shadowLayout->setContentsMargins(0, 0, 0, 0);
+    m_dropShadowEnabledCheck = new QCheckBox(tr("Drop Shadow"), m_shadowGroup);
     m_dropShadowEnabledCheck->setChecked(true);
     shadowLayout->addRow(m_dropShadowEnabledCheck);
     m_dropShadowColorButton = new QPushButton(tr("Color"), m_shadowGroup);
@@ -441,6 +441,7 @@ QWidget* SlideEditorDialog::buildTextEffectsSection()
     installWheelFilter(m_dropShadowBlurSpinBox);
     shadowLayout->addRow(tr("Blur:"), m_dropShadowBlurSpinBox);
     teLayout->addWidget(m_shadowGroup);
+    showRowsIfChecked(shadowLayout, m_dropShadowEnabledCheck);
 
     // Wire shadow controls
     connect(m_dropShadowEnabledCheck, &QCheckBox::toggled, this, [this](bool checked) {
@@ -465,25 +466,30 @@ QWidget* SlideEditorDialog::buildTextEffectsSection()
     });
 
     // Background Overlay
-    m_overlayGroup = new QGroupBox(tr("Overlay"), group);
+    m_overlayGroup = new QGroupBox(group);
+    m_overlayGroup->setFlat(true);
+    m_overlayGroup->setObjectName("Overlay");
     QFormLayout* overlayLayout = new QFormLayout(m_overlayGroup);
-    overlayLayout->setContentsMargins(4, 4, 4, 4);
-    m_overlayEnabledCheck = new QCheckBox(tr("Enabled"), m_overlayGroup);
+    overlayLayout->setContentsMargins(0, 0, 0, 0);
+    m_overlayEnabledCheck = new QCheckBox(tr("Overlay"), m_overlayGroup);
     overlayLayout->addRow(m_overlayEnabledCheck);
     m_overlayColorButton = new QPushButton(tr("Color"), m_overlayGroup);
     connect(m_overlayColorButton, &QPushButton::clicked, this, &SlideEditorDialog::onChooseOverlayColor);
     overlayLayout->addRow(tr("Color:"), m_overlayColorButton);
     teLayout->addWidget(m_overlayGroup);
+    showRowsIfChecked(overlayLayout, m_overlayEnabledCheck);
 
     connect(m_overlayEnabledCheck, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updatingFromZone) m_canvas->setOverlayEnabled(checked);
     });
 
     // Text Container
-    m_containerGroup = new QGroupBox(tr("Text Container"), group);
+    m_containerGroup = new QGroupBox(group);
+    m_containerGroup->setFlat(true);
+    m_containerGroup->setObjectName("Text Container");
     QFormLayout* containerLayout = new QFormLayout(m_containerGroup);
-    containerLayout->setContentsMargins(4, 4, 4, 4);
-    m_textContainerEnabledCheck = new QCheckBox(tr("Enabled"), m_containerGroup);
+    containerLayout->setContentsMargins(0, 0, 0, 0);
+    m_textContainerEnabledCheck = new QCheckBox(tr("Text Container"), m_containerGroup);
     containerLayout->addRow(m_textContainerEnabledCheck);
     m_textContainerColorButton = new QPushButton(tr("Color"), m_containerGroup);
     connect(m_textContainerColorButton, &QPushButton::clicked, this, &SlideEditorDialog::onChooseTextContainerColor);
@@ -507,6 +513,7 @@ QWidget* SlideEditorDialog::buildTextEffectsSection()
     installWheelFilter(m_textContainerBlurSpinBox);
     containerLayout->addRow(tr("Blur:"), m_textContainerBlurSpinBox);
     teLayout->addWidget(m_containerGroup);
+    showRowsIfChecked(containerLayout, m_textContainerEnabledCheck);
 
     connect(m_textContainerEnabledCheck, &QCheckBox::toggled, this, [this](bool checked) {
         if (m_updatingFromZone) return;
@@ -529,10 +536,12 @@ QWidget* SlideEditorDialog::buildTextEffectsSection()
     });
 
     // Text Band
-    m_bandGroup = new QGroupBox(tr("Text Band"), group);
+    m_bandGroup = new QGroupBox(group);
+    m_bandGroup->setFlat(true);
+    m_bandGroup->setObjectName("Text Band");
     QFormLayout* bandLayout = new QFormLayout(m_bandGroup);
-    bandLayout->setContentsMargins(4, 4, 4, 4);
-    m_textBandEnabledCheck = new QCheckBox(tr("Enabled"), m_bandGroup);
+    bandLayout->setContentsMargins(0, 0, 0, 0);
+    m_textBandEnabledCheck = new QCheckBox(tr("Text Band"), m_bandGroup);
     bandLayout->addRow(m_textBandEnabledCheck);
     m_textBandColorButton = new QPushButton(tr("Color"), m_bandGroup);
     connect(m_textBandColorButton, &QPushButton::clicked, this, &SlideEditorDialog::onChooseTextBandColor);
@@ -544,6 +553,7 @@ QWidget* SlideEditorDialog::buildTextEffectsSection()
     installWheelFilter(m_textBandBlurSpinBox);
     bandLayout->addRow(tr("Blur:"), m_textBandBlurSpinBox);
     teLayout->addWidget(m_bandGroup);
+    showRowsIfChecked(bandLayout, m_textBandEnabledCheck);
 
     connect(m_textBandEnabledCheck, &QCheckBox::toggled, this, [this](bool checked) {
         if (m_updatingFromZone) return;
@@ -562,7 +572,7 @@ QWidget* SlideEditorDialog::buildTransitionSection()
 {
     QGroupBox* group = new QGroupBox(tr("Transition"), this);
     QFormLayout* layout = new QFormLayout(group);
-    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setContentsMargins(8, 8, 8, 8);
 
     m_transitionTypeCombo = new QComboBox(group);
     m_transitionTypeCombo->addItem(tr("Use Default"), "");
@@ -602,7 +612,7 @@ QWidget* SlideEditorDialog::buildNotesSection()
 {
     QGroupBox* group = new QGroupBox(tr("Presenter Notes"), this);
     QVBoxLayout* layout = new QVBoxLayout(group);
-    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setContentsMargins(8, 8, 8, 8);
 
     m_notesEdit = new QTextEdit(group);
     m_notesEdit->setPlaceholderText(tr("Notes shown only on confidence monitor..."));
@@ -1059,7 +1069,8 @@ void SlideEditorDialog::updateColorButton(QPushButton* button, const QColor& col
     ).arg(color.name(), color.lightness() > 128 ? "#000000" : "#ffffff");
 
     button->setStyleSheet(styleSheet);
-    button->setText(color.name().toUpper());
+    if (button != m_textColorButton)   // too small for it
+        button->setText(color.name().toUpper());
 }
 
 } // namespace Clarity

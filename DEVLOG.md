@@ -4,6 +4,37 @@ A chronological record of development work on the Clarity project.
 
 ---
 
+## 2027-01-01 - UI Refresh, Step 3: Dialogs and Slide Editor
+
+### Summary
+Adding a song is typing part of its title and pressing Enter. Dialogs no longer scroll sideways, have fewer frames, and the slide editor shows settings only for effects that are on.
+
+### Work Completed
+- **Add Song**: search field, list and lyrics. The first match is selected, the arrow keys work while typing, Enter adds. Options are behind a button.
+- **Song Library**: importing, creating, editing and deleting songs, the filter and the CCLI report are in a window of their own (Manage Songs in the first one, or View > Song Library). A song created there is selected afterwards. Double-clicking edits.
+- **No sideways scrolling** in the settings, themes, theme editor and slide editor (`VerticalScrollArea`).
+- **Slide editor**: effects take one line until they are on, no empty space below the background color, icons for alignment and lists. The extra size buttons are gone; the size field has its own.
+- **Look**: group boxes without frames, spacing of 4, 8, 16 or 24, one accent color.
+
+### Issues Fixed
+- The editor drew the drop shadow far from the text: the padding of the style sheet moved the text, not the shadow.
+- Enter in the search field of the song library pressed the first button.
+
+### Testing
+- New tests in `SettingsDialogTest`: picking with the keyboard, no match, options, managing, every scroll area at the smallest dialog size, effects.
+- Full suite, and screenshots in the dark and light theme.
+
+### Issues/Blockers
+- Not tried with a real projector. New texts aren't translated.
+
+### Next Steps
+- Try it in a service. Translate the new texts.
+
+### Commit(s)
+Branch: `claude/ui-refresh-step2`
+
+---
+
 ## 2027-01-01 - UI Refresh, Step 2: Toolbar, Menus, Playlist, Right Panel, Text Size
 
 ### Summary

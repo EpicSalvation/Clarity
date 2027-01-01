@@ -117,7 +117,7 @@ void SongEditorDialog::setupUI()
     m_sectionTypeCombo->setEnabled(false);
     sectionHeaderLayout->addWidget(m_sectionTypeCombo);
 
-    sectionHeaderLayout->addSpacing(20);
+    sectionHeaderLayout->addSpacing(16);
 
     sectionHeaderLayout->addWidget(new QLabel("Label:"));
     m_sectionLabelEdit = new QLineEdit(this);

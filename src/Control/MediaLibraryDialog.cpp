@@ -90,7 +90,7 @@ void MediaLibraryDialog::setupUI()
     m_listWidget->setViewMode(QListView::IconMode);
     m_listWidget->setIconSize(QSize(120, 90));
     m_listWidget->setGridSize(QSize(130, 100));  // Uniform grid cells
-    m_listWidget->setSpacing(5);
+    m_listWidget->setSpacing(4);
     m_listWidget->setResizeMode(QListView::Adjust);
     m_listWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     m_listWidget->setMinimumWidth(400);

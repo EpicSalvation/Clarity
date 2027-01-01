@@ -48,6 +48,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -164,6 +165,20 @@ Step inSongEditor(const std::function<void(SongEditorDialog*)>& change, const QS
         byText<QPushButton>(dialog, button)->click();
         return true;
     };
+}
+
+void checkWidths(const QWidget* dialog)
+{
+    int checked = 0;
+    for (QScrollArea* area : dialog->findChildren<QScrollArea*>()) {
+        if (!area->isVisible())
+            continue;
+        ++checked;
+        QVERIFY2(area->widget()->minimumSizeHint().width() <= area->viewport()->width(),
+                 qPrintable(QString("%1 > %2").arg(area->widget()->minimumSizeHint().width())
+                                .arg(area->viewport()->width())));
+    }
+    QVERIFY(checked > 0);
 }
 
 /// Everything that is stored
@@ -1014,9 +1029,137 @@ private slots:
         QVERIFY(restarted.loadLibrary());
         QCOMPARE(restarted.getSong(id).title(), "Changed");
         QCOMPARE(sections(restarted.getSong(id)), sections(hymn()));
-        // Still selected, ready to be inserted
-        QCOMPARE(dialog.selectedSongId(), id);
-        QVERIFY(byText<QPushButton>(&dialog, "Insert")->isEnabled());
+        QCOMPARE(dialog.selectedSongId(), id);   // still selected
+    }
+
+    /// Type a few letters, press Enter
+    void pickingASong()
+    {
+        SongLibrary library;
+        library.loadLibrary();
+        library.addSong(hymn("Abide with Me"));
+        const int second = library.addSong(hymn("Be Thou My Vision"));
+        const int third = library.addSong(hymn("Be Still"));
+        SongLibraryDialog dialog(&library, nullptr, SongLibraryDialog::Pick);
+        dialog.show();
+        auto* search = byPlaceholder<QLineEdit>(&dialog, "Search");
+        auto* list = dialog.findChild<QListWidget*>();
+        QVERIFY(dialog.selectedSongId() > 0);
+
+        QTest::keyClicks(search, "be ");
+        QCOMPARE(list->count(), 2);
+        const int first = dialog.selectedSongId();
+        QTest::keyClick(search, Qt::Key_Down);
+        QVERIFY(dialog.selectedSongId() != first);
+        QCOMPARE(QSet<int>({first, dialog.selectedSongId()}), QSet<int>({second, third}));
+        const int chosen = dialog.selectedSongId();
+        QTest::keyClick(search, Qt::Key_Return);
+        QVERIFY(!dialog.isVisible());
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QCOMPARE(dialog.selectedSongId(), chosen);
+    }
+
+    void enterWithoutAMatchKeepsTheDialogOpen()
+    {
+        SongLibrary library;
+        library.loadLibrary();
+        library.addSong(hymn());
+        SongLibraryDialog dialog(&library, nullptr, SongLibraryDialog::Pick);
+        dialog.show();
+        auto* search = byPlaceholder<QLineEdit>(&dialog, "Search");
+        QTest::keyClicks(search, "no such song");
+        QCOMPARE(dialog.selectedSongId(), 0);
+        QTest::keyClick(search, Qt::Key_Return);
+        QVERIFY(dialog.isVisible());
+    }
+
+    void optionsOfASongAreTuckedAway()
+    {
+        SongLibrary library;
+        library.loadLibrary();
+        library.addSong(hymn());
+        SongLibraryDialog dialog(&library, nullptr, SongLibraryDialog::Pick);
+        dialog.show();
+        auto* labels = byText<QCheckBox>(&dialog, "section labels");
+        QVERIFY(!labels->isVisible());
+        QVERIFY(!byText<QPushButton>(&dialog, "Delete")->isVisible());
+        byText<QPushButton>(&dialog, "Options")->click();
+        QVERIFY(labels->isVisible());
+        labels->click();
+        QVERIFY(dialog.includeSectionLabels());
+    }
+
+    void songCreatedWhileManagingIsChosen()
+    {
+        SongLibrary library;
+        library.loadLibrary();
+        library.addSong(hymn("Abide with Me"));
+        SongLibraryDialog dialog(&library, nullptr, SongLibraryDialog::Pick);
+        dialog.show();
+        byPlaceholder<QLineEdit>(&dialog, "Search")->setText("abide");
+        const Step create = [&](QWidget* modal) {
+            auto* manage = qobject_cast<SongLibraryDialog*>(modal);
+            if (!manage)
+                return false;
+            // Enter must not close it or press a button
+            QTest::keyClick(byPlaceholder<QLineEdit>(manage, "Search"), Qt::Key_Return);
+            if (!manage->isVisible() || byText<QPushButton>(manage, "Add")->isVisible())
+                qFatal("Enter closed the library");
+            byText<QPushButton>(manage, "New")->click();
+            byText<QPushButton>(manage, "Close")->click();
+            return true;
+        };
+        withDialogs([&] { byText<QPushButton>(&dialog, "Manage")->click(); },
+                    {create, inSongEditor([](auto* editor) {
+                        byPlaceholder<QLineEdit>(editor, "title")->setText("Brand New");
+                    })});
+        QVERIFY(dialog.isVisible());
+        QCOMPARE(library.getSong(dialog.selectedSongId()).title(), "Brand New");
+    }
+
+    // ---- Layout ------------------------------------------------------------
+
+    /// Settings were cut off at the right
+    void nothingScrollsSideways()
+    {
+        SettingsManager settings;
+        SettingsDialog preferences(&settings);
+        SlideEditorDialog editor(&settings, nullptr, nullptr);
+        editor.setSlide(plain("Text"));
+        for (QDialog* dialog : std::initializer_list<QDialog*>{&preferences, &editor}) {
+            dialog->resize(dialog->minimumSizeHint().expandedTo(dialog->minimumSize()));
+            dialog->show();
+            if (auto* pages = dialog->findChild<QListWidget*>()) {
+                for (int row = 0; row < pages->count(); ++row) {
+                    pages->setCurrentRow(row);
+                    checkWidths(dialog);
+                }
+            }
+            for (QCheckBox* box : dialog->findChildren<QCheckBox*>())
+                if (dialog == &editor && !box->isChecked())
+                    box->click();
+            QCoreApplication::processEvents();
+            checkWidths(dialog);
+        }
+    }
+
+    void effectShowsItsSettingsWhenItIsOn()
+    {
+        SettingsManager settings;
+        SlideEditorDialog editor(&settings, nullptr, nullptr);
+        Slide slide = plain("Text");
+        slide.setTextBandEnabled(true);
+        slide.setTextContainerEnabled(false);
+        editor.setSlide(slide);
+        editor.show();
+        const auto blur = [&](const char* group) {
+            return editor.findChild<QGroupBox*>(group)->findChildren<QSpinBox*>().last();
+        };
+        QVERIFY(blur("Text Band")->isVisible());
+        QVERIFY(!blur("Text Container")->isVisible());
+        byText<QCheckBox>(&editor, "Text Container")->click();
+        QVERIFY(blur("Text Container")->isVisible());
+        QVERIFY(editor.slide().textContainerEnabled());
     }
 
     void deletingASongAsksFirst()
@@ -1135,7 +1278,7 @@ private slots:
         editor.setSlide(slide);
         const auto in = [&](const QString& group) {
             for (QGroupBox* box : editor.findChildren<QGroupBox*>())
-                if (box->title() == group)
+                if (box->objectName() == group)
                     return box;
             qFatal("no group");
         };

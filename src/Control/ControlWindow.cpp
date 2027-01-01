@@ -421,6 +421,7 @@ void ControlWindow::setupUI()
                                                      this, &ControlWindow::toggleMediaDrawer);
     m_toggleMediaDrawerAction->setCheckable(true);
     m_toggleMediaDrawerAction->setChecked(false);
+    m_viewMenu->addAction(tr("&Song Library..."), this, [this] { SongLibraryDialog(m_songLibrary, this).exec(); });
 
     // Help menu
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
@@ -603,7 +604,7 @@ void ControlWindow::setupUI()
     m_slideGridView->setResizeMode(QListView::Adjust);
     m_slideGridView->setWrapping(true);
     m_slideGridView->setFlow(QListView::LeftToRight);
-    m_slideGridView->setSpacing(10);
+    m_slideGridView->setSpacing(8);
     m_slideGridView->setUniformItemSizes(true);
     m_slideGridView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_slideGridView->setDragEnabled(true);
@@ -676,7 +677,7 @@ void ControlWindow::setupUI()
     connect(m_previewSizeSlider, &QSlider::sliderReleased, this, [this] {
         m_settingsManager->setSlidePreviewWidth(m_previewSizeSlider->value());
     });
-    gridPanelLayout->addSpacing(6);
+    gridPanelLayout->addSpacing(8);
     gridPanelLayout->addWidget(m_previewSizeSlider, 0, Qt::AlignRight);
 
     m_playlistSplitter = new QSplitter(Qt::Horizontal, this);
@@ -2943,7 +2944,7 @@ void ControlWindow::onPurgeEsvCache()
 
 void ControlWindow::onInsertSong()
 {
-    SongLibraryDialog dialog(m_songLibrary, this);
+    SongLibraryDialog dialog(m_songLibrary, this, SongLibraryDialog::Pick);
 
     // Set default style based on current presentation theme
     Presentation* presentation = m_presentationModel->presentation();
@@ -4127,8 +4128,9 @@ Clicking the playlist, right-clicking a slide, adding and editing don't.</p>
 <tr><td><b>Ctrl+Shift+N</b></td><td>New slide</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Edit selected slide</td></tr>
 <tr><td><b>Delete</b></td><td>Delete selected slide</td></tr>
-<tr><td><b>Ctrl+Up</b></td><td>Move slide up</td></tr>
-<tr><td><b>Ctrl+Down</b></td><td>Move slide down</td></tr>
+<tr><td><b>Ctrl+Up</b></td><td>Move the playlist item up</td></tr>
+<tr><td><b>Ctrl+Down</b></td><td>Move the playlist item down</td></tr>
+<tr><td><b>Ctrl+G</b></td><td>Add a slide group</td></tr>
 </table>
 
 <h3>File</h3>
@@ -4145,8 +4147,8 @@ Clicking the playlist, right-clicking a slide, adding and editing don't.</p>
 
 <h3>Content</h3>
 <table>
-<tr><td><b>Ctrl+B</b></td><td>Insert Bible verse</td></tr>
-<tr><td><b>Ctrl+L</b></td><td>Insert song lyrics</td></tr>
+<tr><td><b>Ctrl+B</b></td><td>Add scripture</td></tr>
+<tr><td><b>Ctrl+L</b></td><td>Add a song (type part of the title, press Enter)</td></tr>
 <tr><td><b>Ctrl+T</b></td><td>Apply theme</td></tr>
 <tr><td><b>Ctrl+M</b></td><td>Toggle library drawer</td></tr>
 </table>

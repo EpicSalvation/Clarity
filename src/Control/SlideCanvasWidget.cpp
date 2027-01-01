@@ -195,7 +195,8 @@ void SlideCanvasWidget::rebuildZoneEditors()
             editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
             editor->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
             editor->setStyleSheet(
-                "QTextEdit { background: transparent; border: none; }"
+                "QTextEdit { background: transparent; border: none; padding: 0; }"   // the shadow is drawn without any
+
             );
             if (!zone.richText.isEmpty())
                 editor->setHtml(zone.richText);
@@ -246,7 +247,8 @@ void SlideCanvasWidget::rebuildZoneEditors()
         editor->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         editor->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         editor->setStyleSheet(
-            "QTextEdit { background: transparent; border: none; }"
+            "QTextEdit { background: transparent; border: none; padding: 0; }"   // the shadow is drawn without any
+
         );
         if (m_slide.hasRichText())
             editor->setHtml(m_slide.richText());

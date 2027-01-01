@@ -198,6 +198,7 @@ set(CLARITY_CONTROL_SOURCES
     src/Control/LivePreviewWidget.h
     src/Control/LivePreviewWidget.cpp
     src/Control/LivePreviewPanel.h
+    src/Control/VerticalScrollArea.h
     src/Control/LivePreviewPanel.cpp
     src/Control/MediaLibraryDialog.h
     src/Control/MediaLibraryDialog.cpp

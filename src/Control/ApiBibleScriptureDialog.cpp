@@ -203,7 +203,7 @@ void ApiBibleScriptureDialog::setupUI()
             this, &ApiBibleScriptureDialog::onThemeChanged);
     optionsRow2->addWidget(m_themeCombo);
 
-    optionsRow2->addSpacing(20);
+    optionsRow2->addSpacing(16);
 
     optionsRow2->addWidget(new QLabel(tr("Font size:")));
     m_fontSizeSpinBox = new QSpinBox(this);

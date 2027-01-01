@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "SettingsDialog.h"
+#include "VerticalScrollArea.h"
 #include "TourOverlay.h"
 #include "AppStyle.h"
 #include "BibleImportDialog.h"
@@ -17,7 +18,6 @@
 #include <QGroupBox>
 #include <QLabel>
 #include <QDialogButtonBox>
-#include <QScrollArea>
 #include <QScreen>
 #include "Core/DisplayWindow.h"
 #include <QGuiApplication>
@@ -130,7 +130,7 @@ SettingsDialog::~SettingsDialog()
 void SettingsDialog::setupUI()
 {
     setWindowTitle(tr("Settings"));
-    resize(700, 500);
+    resize(780, 620);
 
     // Main vertical layout
     QVBoxLayout* outerLayout = new QVBoxLayout(this);
@@ -334,10 +334,8 @@ void SettingsDialog::createGeneralPage()
 
     pageLayout->addStretch(); // Push content to top
 
-    QScrollArea* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new VerticalScrollArea(this);
     scrollArea->setWidget(generalPage);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
     m_pageStack->addWidget(scrollArea);
 }
 
@@ -487,10 +485,8 @@ void SettingsDialog::createDisplayPage()
 
     pageLayout->addStretch(); // Push content to top
 
-    QScrollArea* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new VerticalScrollArea(this);
     scrollArea->setWidget(displayPage);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
     m_pageStack->addWidget(scrollArea);
 }
 
@@ -571,10 +567,8 @@ void SettingsDialog::createRemoteControlPage()
 
     pageLayout->addStretch(); // Push content to top
 
-    QScrollArea* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new VerticalScrollArea(this);
     scrollArea->setWidget(remotePage);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
     m_pageStack->addWidget(scrollArea);
 }
 
@@ -749,10 +743,8 @@ void SettingsDialog::createBiblePage()
 
     pageLayout->addStretch(); // Push content to top
 
-    QScrollArea* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new VerticalScrollArea(this);
     scrollArea->setWidget(biblePage);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
     m_pageStack->addWidget(scrollArea);
 }
 
@@ -811,10 +803,8 @@ void SettingsDialog::createCopyrightPage()
 
     pageLayout->addStretch();
 
-    QScrollArea* scrollArea = new QScrollArea(this);
+    auto* scrollArea = new VerticalScrollArea(this);
     scrollArea->setWidget(copyrightPage);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
     m_pageStack->addWidget(scrollArea);
 }
 

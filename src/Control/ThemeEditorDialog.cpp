@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Troy Dontigney
 
 #include "ThemeEditorDialog.h"
+#include "VerticalScrollArea.h"
 #include "GradientEditorWidget.h"
 #include "Core/SettingsManager.h"
 #include "Core/WheelEventFilter.h"
@@ -15,7 +16,6 @@
 #include <QPainter>
 #include <QLinearGradient>
 #include <QRadialGradient>
-#include <QScrollArea>
 
 namespace Clarity {
 
@@ -89,11 +89,7 @@ void ThemeEditorDialog::setupUI()
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
 
     // Scroll area for the content
-    QScrollArea* scrollArea = new QScrollArea(this);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
-    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    auto* scrollArea = new VerticalScrollArea(this);
 
     // Container widget for scroll area
     QWidget* scrollContent = new QWidget();

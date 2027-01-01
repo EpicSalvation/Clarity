@@ -40,7 +40,7 @@ LivePreviewPanel::LivePreviewPanel(QWidget* parent)
     m_screenControls = new QWidget(this);
     QHBoxLayout* screenLayout = new QHBoxLayout(m_screenControls);
     screenLayout->setContentsMargins(0, 0, 0, 0);
-    screenLayout->setSpacing(6);
+    screenLayout->setSpacing(8);
     m_blackoutButton = newButton("blackButton", tr("Black"), tr("Black screen on and off (B)"));
     m_blackoutButton->setCheckable(true);
     connect(m_blackoutButton, &QPushButton::clicked, this, &LivePreviewPanel::blackoutClicked);
@@ -70,7 +70,7 @@ LivePreviewPanel::LivePreviewPanel(QWidget* parent)
 
     // --- Other displays ---
     QHBoxLayout* displayLayout = new QHBoxLayout();
-    displayLayout->setSpacing(6);
+    displayLayout->setSpacing(8);
     m_stageButton = newButton("stageButton", tr("Stage"),
                               tr("Turn the confidence monitor for the people on stage on and off (C)"));
     m_stageButton->setCheckable(true);

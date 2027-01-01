@@ -55,7 +55,7 @@ void ScriptureDialog::setupUI()
     searchOptionsLayout->addWidget(new QLabel("Search by:"));
     searchOptionsLayout->addWidget(m_searchTypeCombo);
 
-    searchOptionsLayout->addSpacing(20);
+    searchOptionsLayout->addSpacing(16);
 
     m_translationCombo = new QComboBox(this);
     m_translationCombo->setMinimumWidth(80);
@@ -161,7 +161,7 @@ void ScriptureDialog::setupUI()
             this, &ScriptureDialog::onThemeChanged);
     optionsRow2->addWidget(m_themeCombo);
 
-    optionsRow2->addSpacing(20);
+    optionsRow2->addSpacing(16);
 
     optionsRow2->addWidget(new QLabel("Font size:"));
     m_fontSizeSpinBox = new QSpinBox(this);
